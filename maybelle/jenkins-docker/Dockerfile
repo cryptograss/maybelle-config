@@ -5,6 +5,9 @@ USER root
 
 # The libraries a node build wants (cairo, pango, librsvg), and the rest the builds need.
 # Node itself comes below: the distro's is too old, as it is for rabbithole on the VPS.
+# librsvg2-bin and fonts-liberation (magent, #interfaces, 29 Nov 2026): rsvg-convert draws each show's
+# connectome card to the picture a shared link to the show carries (pickipedia: tools/card_picture.py),
+# and Liberation Serif stands in for the card's Georgia, whose widths its labels are placed for.
 RUN apt-get update && apt-get install -y \
     build-essential \
     libcairo2-dev \
@@ -12,6 +15,8 @@ RUN apt-get update && apt-get install -y \
     libjpeg-dev \
     libgif-dev \
     librsvg2-dev \
+    librsvg2-bin \
+    fonts-liberation \
     rsync \
     sudo \
     curl \
