@@ -22,6 +22,15 @@ why the day and the week showed the same numbers as the three hours (Justin, #pe
 without that the longer windows would take a week to mean anything. Each window says how far back it
 actually reaches (`since`, `hours`, `full`), and the page says so where anyone can read it.
 
+Who counts as a person: a browser that draws one of our pages. A user agent is a claim anyone can
+make, so a browser is taken at its word only once it asks for something on behalf of one of this
+site's pages -- a stylesheet, a script, an image, a poll its script makes, each carrying that page as
+its Referer -- and its first page, which always comes before those, is moved across with it. Before
+2 Dec the claim was enough, and on PickiPedia a sweep of one-ask visitors in browser clothing made
+"visits by people" read 26,637 a day where about a thousand drew a page (Justin, #performance, 2 Dec).
+The whole dashboard beside this still counts every address that asked anything, which is why its
+visitors run so much higher.
+
 What it will not keep, which is the same line the dashboard holds (and why this is safe to serve in
 the open):
 
@@ -60,15 +69,27 @@ from urllib.parse import parse_qsl, urlsplit
 HOURS_KEPT = 24 * 9           # buckets kept: a week's window, with a day or two of slack
 WINDOWS = (('3h', 3), ('24h', 24), ('7d', 24 * 7))
 VISIT_GAP = 30 * 60           # seconds of quiet that make the next request a new visit
+# The rules the hours are counted by. Hours counted by other rules are not added to these: the state is
+# started again from the logs on disk, which the backfill reads a file a minute (main says why).
+RULES = 2
+# What a browser asks for before it draws a page of ours, held so it can be counted as a person's if it
+# does. A real browser draws one at its second ask -- the stylesheet straight after the page -- so this is
+# generous; a visit that asks for more than this without drawing one is a robot's, and stays one.
+HELD = 24
+PERSON = "a person's browser"     # how a person shows in the clients list: never one browser at a time
+CLAIM = 'calls itself a browser'  # a browser's user agent, and no page of ours drawn
 MOST = {'pages': 25, 'from': 15, 'followed': 12, 'missing': 6, 'clients': 12}  # rows a window shows
 KEEP = {'pages': 300, 'from': 120, 'followed': 120, 'missing': 40, 'clients': 60}  # rows an hour keeps
 BIG = 20 * max(KEEP.values())  # rows an hour holds mid-run before it keeps only its busiest: a crawler
                                # walking a wiki would otherwise fill memory with one-ask paths
 MAX_LINES = 400_000           # lines read from the live log in one run: a minute's worth is ~400
 
-# What a page's query string may keep: enough to say which page it is, and nothing else. MediaWiki's
-# own (title, curid, oldid, diff, action), and the search box's.
-QUERY_KEPT = {'title', 'curid', 'oldid', 'diff', 'action', 'search', 'section', 'uselang'}
+# What a page's query string may keep: enough to say which page it is, and nothing else -- MediaWiki's
+# own (title, curid, oldid, diff, action). Not the search box's: until 2 Dec 'search' was kept here,
+# so what someone typed into PickiPedia's search went into the hour's list as
+# "title=Special:Search&search=what I typed", against every promise on the page and in this file.
+# The test meant to catch it looked for "what+I+typed", the form parse_qsl had already decoded away.
+QUERY_KEPT = {'title', 'curid', 'oldid', 'diff', 'action', 'section', 'uselang'}
 
 # Requests that aren't someone reading something: the furniture of a page, and the dashboard itself.
 FURNITURE = re.compile(r'\.(?:css|js|mjs|map|png|jpe?g|gif|svg|webp|avif|ico|woff2?|ttf|eot|mp3|m4a|ogg|mp4|webm|ts|m3u8)$'
@@ -136,6 +157,9 @@ def day_before(day, days):
 
 
 def who_is_it(agent):
+    """Who an ask says it is from: 'ours', 'crawlers', or 'people' -- and for 'people' that is only what
+    the user agent claims. The counter takes a browser at its word only once it has drawn one of our
+    pages (drew_ours); until then it is counted with the robots."""
     if not agent:
         return 'crawlers'          # a browser always says; something that doesn't is not a reader
     if OURS.search(agent):
@@ -148,9 +172,9 @@ def who_is_it(agent):
 def client_of(agent, group):
     """The name a program gives itself, without its version: 'mwclient/0.11.0' is 'mwclient'. People
     are not named one at a time -- a browser's user agent is a fingerprint, and not keeping one is
-    the whole care of this file -- so every browser is 'a browser'."""
+    the whole care of this file -- so a browser is PERSON or CLAIM, which the counter decides."""
     if group == 'people':
-        return 'a browser'
+        return PERSON
     if not agent:
         return 'no name given'
     # A crawler that gives its name does it inside a browser's user agent -- "Mozilla/5.0
@@ -180,23 +204,99 @@ def page_of(uri):
     return path + '?' + '&'.join(f'{k}={v}' for k, v in kept[:3])
 
 
-def referrer_of(url, host):
-    """(kind, what): 'from' and a host/path for somewhere else, 'followed' and the path for one of our
-    own pages, (None, None) for no referrer. Never the query string: a search engine puts what was
-    typed in there."""
+def first(headers, name):
+    """A header's first value. Caddy's log keeps each header as a list of them."""
+    value = (headers or {}).get(name)
+    if isinstance(value, list):
+        return value[0] if value else ''
+    return value or ''
+
+
+def bare_host(netloc):
+    """A host to compare: no port, no user, no "www.", in lower case."""
+    host = (netloc or '').lower().rsplit('@', 1)[-1]
+    host = host.split(']')[0] + ']' if host.startswith('[') else host.split(':')[0]
+    return host.removeprefix('www.')
+
+
+def referrer_of(url, host, here='', landed=None):
+    """(kind, what) for a page someone opened: 'from' and the host and path of the place elsewhere they
+    followed a link from; 'followed' and the page they landed on, for a link inside the site; (None,
+    None) for no referrer. Inside the site means `host`, or the name this ask came in on, since the wiki
+    answers to more than one. Never the query string: a search engine puts what was typed in there."""
     if not url:
         return None, None
     split = urlsplit(url)
     if not split.netloc:
         return None, None
     path = split.path or '/'
-    if split.netloc.lower().removeprefix('www.') == host.lower().removeprefix('www.'):
-        return 'followed', path
+    if bare_host(split.netloc) in {bare_host(host), bare_host(here)}:
+        return 'followed', landed or path
     return 'from', split.netloc + (path if path != '/' else '')
 
 
+def opened(req, row, headers):
+    """Whether this ask is someone opening a page: a GET answered with HTML, and not a frame inside
+    another page. Not the stylesheets, scripts, images and polls a page brings with it, not a redirect,
+    and not a page's raw text fetched by a script."""
+    if (req.get('method') or 'GET') != 'GET':
+        return False
+    dest = first(headers, 'Sec-Fetch-Dest')
+    if dest and dest != 'document':
+        return False
+    status = int(row.get('status') or 0)
+    if status == 304:                    # a page the browser already holds, asked after again
+        return dest == 'document'
+    if not 200 <= status < 300:
+        return False
+    return first(row.get('resp_headers'), 'Content-Type').lower().startswith('text/html')
+
+
+# Never evidence of a page drawn, whatever they say they came from: no browser asks for these on a
+# page's behalf.
+NOT_DRAWN = re.compile(r'^/(?:robots\.txt|sitemap)')
+
+
+def drew_ours(req, headers, path, page):
+    """Whether this was asked for on behalf of one of this site's own pages: it names a page here as where
+    it came from (its Referer), and it isn't itself the next page. A stylesheet, a script, an image, a
+    poll the page's own script makes: a browser asks for those only once it has drawn one of our pages,
+    and a program that fetches a URL and goes never does. A link followed from one page to the next is
+    left out on purpose -- a crawler can send a Referer as easily as a person can click one.
+
+    Checked in a browser on 2 Dec: on PickiPedia every load.php, image and api.php ask a page makes
+    carries the page as its Referer, and on magenta so does every poll."""
+    if page or NOT_DRAWN.search(path):
+        return False
+    came = urlsplit(first(headers, 'Referer'))
+    return bool(came.netloc) and bare_host(came.netloc) == bare_host(req.get('host'))
+
+
+def add(rows, key, n=1):
+    """n more of `key` in a list of counts; a count that reaches nothing leaves the list."""
+    left = rows.get(key, 0) + n
+    if left > 0:
+        rows[key] = left
+    else:
+        rows.pop(key, None)
+
+
+def person_opened(bucket, page, kind, what):
+    bucket['views'] = bucket.get('views', 0) + 1
+    add(bucket['pages'], page)
+    if kind:
+        add(bucket[kind], what)
+
+
+def to_people(counts):
+    """One ask, or one visit, moved from the robots' column to the people's."""
+    if counts.get('crawlers', 0) > 0:
+        counts['crawlers'] -= 1
+    counts['people'] = counts.get('people', 0) + 1
+
+
 def empty_hour():
-    return {'req': dict.fromkeys(WHO, 0), 'visits': dict.fromkeys(WHO, 0), 'bytes': 0,
+    return {'req': dict.fromkeys(WHO, 0), 'visits': dict.fromkeys(WHO, 0), 'views': 0, 'bytes': 0,
             'status': {}, 'pages': {}, 'from': {}, 'followed': {}, 'missing': {}, 'clients': {}}
 
 
@@ -341,13 +441,39 @@ def tail_of_rolled(log, where, take, take_after):
     return read
 
 
-def counter(hours, seen, state_dir, host, after=0):
+def counter(hours, seen, tells, state_dir, host, after=0):
     """A function that puts one log line into its hour's bucket, and remembers the newest line's time
     in `take.newest`. `seen` is the last time each visitor was heard, so a request after VISIT_GAP of
     quiet counts as a new visit; the backfill is given a `seen` of its own (catch_up says why).
     `after` skips lines already counted, which is how the tail of a gzipped rolled log is read
-    without counting any of it twice."""
+    without counting any of it twice.
+
+    `tells` is, for each browser in its current visit, whether it has drawn a page of ours yet ('r'),
+    the hour its visit began ('h'), and what it asked for before it drew one ('q'). A browser is taken at
+    its word only once it has (drew_ours): until then its visit and its asks are counted with the robots,
+    and when it does they are moved to the people, so a person's first page -- which always comes before
+    its stylesheet -- is a person's too. Before 2 Dec every browser was a person on its word alone, and
+    on PickiPedia that made 26,637 visits by people a day out of a sweep of one-ask visitors in browser
+    clothing (Justin, #performance): over 12 Nov-2 Dec, 395,380 visitor-days asked /index.php over
+    HTTP/2 and 19,075 ever asked load.php, which every page drawn in a browser does."""
     newest = [0.0]
+
+    def promote(visit):
+        visit['r'] = 1
+        if visit.get('c'):                       # its visit was counted with the robots: move it
+            begun = hours.get(visit['h'])
+            if begun is not None:
+                to_people(begun['visits'])
+        for hour, page, kind, what in visit.get('q') or ():
+            bucket = hours.get(hour)
+            if bucket is None:
+                continue
+            to_people(bucket['req'])
+            add(bucket['clients'], CLAIM, -1)
+            add(bucket['clients'], PERSON)
+            if page:
+                person_opened(bucket, page, kind, what)
+        visit['q'] = []
 
     def take(line):
         try:
@@ -363,37 +489,62 @@ def counter(hours, seen, state_dir, host, after=0):
         if ts > newest[0]:
             newest[0] = ts
         headers = req.get('headers') or {}
-        agent = (headers.get('User-Agent') or [''])[0]
+        agent = first(headers, 'User-Agent')
         group = who_is_it(agent)
-        bucket = hours.setdefault(hour_of(ts), empty_hour())
-        bucket['req'][group] += 1
-        # Every ask, the furniture of a page included: the question this answers is who is asking,
-        # and a program that pulls a thousand images is as much of a load as one that pulls pages.
-        client = client_of(agent, group)
-        bucket['clients'][client] = bucket['clients'].get(client, 0) + 1
+        hour = hour_of(ts)
+        bucket = hours.setdefault(hour, empty_hour())
         bucket['bytes'] += int(row.get('size') or 0)
-        status = str(row.get('status') or 0)
-        bucket['status'][status[0] + 'xx'] = bucket['status'].get(status[0] + 'xx', 0) + 1
+        status = int(row.get('status') or 0)
+        code = str(status)[0] + 'xx'
+        bucket['status'][code] = bucket['status'].get(code, 0) + 1
+
+        uri = req.get('uri') or '/'
+        path = uri.split('?')[0]
+        furniture = FURNITURE.search(path)
+        page = page_of(uri) if not furniture and opened(req, row, headers) else None
+        if status == 404 and not furniture:      # asked for and not there, by anyone
+            add(bucket['missing'], page_of(uri))
+        kind, what = (referrer_of(first(headers, 'Referer'), host, req.get('host') or '', page)
+                      if page else (None, None))
 
         day = datetime.fromtimestamp(ts, timezone.utc).strftime('%Y-%m-%d')
         who = hashlib.blake2b(f'{salt_for(day, state_dir)}|{req.get("remote_ip", "")}|{agent}'.encode(),
                               digest_size=8).hexdigest()
-        if ts - seen.get(who, 0) > VISIT_GAP:
-            bucket['visits'][group] += 1
+        fresh = ts - seen.get(who, 0) > VISIT_GAP
         seen[who] = ts
 
-        uri = req.get('uri') or '/'
-        if FURNITURE.search(uri.split('?')[0]):
-            return
-        page = page_of(uri)
-        if int(row.get('status') or 0) == 404:
-            bucket['missing'][page] = bucket['missing'].get(page, 0) + 1
+        if group != 'people':
+            bucket['req'][group] += 1
+            # Every ask, the furniture of a page included: the question this answers is who is
+            # asking, and a program that pulls a thousand images is as much of a load as one that
+            # pulls pages.
+            add(bucket['clients'], client_of(agent, group))
+            if fresh:
+                bucket['visits'][group] += 1
         else:
-            bucket['pages'][page] = bucket['pages'].get(page, 0) + 1
-            if group == 'people':  # where a crawler says it came from is no use to anyone
-                kind, what = referrer_of((headers.get('Referer') or [''])[0], host)
-                if kind:
-                    bucket[kind][what] = bucket[kind].get(what, 0) + 1
+            visit = tells.get(who)
+            if fresh or visit is None:
+                # 'c': whether this visit was counted here. One already under way when its record
+                # went missing was counted by whatever held it then, and isn't counted twice.
+                visit = tells[who] = {'h': hour, 'r': 0, 'c': int(fresh), 'q': []}
+                if fresh:
+                    bucket['visits']['crawlers'] += 1
+            if (not visit['r'] and visit['q'] is not None and status < 400
+                    and drew_ours(req, headers, path, page)):
+                promote(visit)
+            if visit['r']:
+                bucket['req']['people'] += 1
+                add(bucket['clients'], PERSON)
+                if page:
+                    person_opened(bucket, page, kind, what)
+            else:
+                bucket['req']['crawlers'] += 1
+                add(bucket['clients'], CLAIM)
+                if visit['q'] is not None:
+                    if len(visit['q']) < HELD:
+                        visit['q'].append([hour, page, kind, what])
+                    else:                        # this many asks and nothing drawn: a robot's visit
+                        visit['q'] = None
         if max(len(bucket.get(name) or {}) for name in KEEP) > BIG:
             trim(bucket)
 
@@ -415,13 +566,14 @@ def window(hours, back, oldest=None):
     first = hour_of(time.time() - back * 3600)
     req, visits, status = dict.fromkeys(WHO, 0), dict.fromkeys(WHO, 0), defaultdict(int)
     lists = {name: defaultdict(int) for name in MOST}
-    size, held = 0, []
+    size, views, held = 0, 0, []
     for hour, bucket in hours.items():
         if hour < first:
             continue
         if any(bucket['req'].values()):
             held.append(hour)
         size += bucket.get('bytes', 0)
+        views += bucket.get('views', 0)
         for group in WHO:
             req[group] += bucket['req'].get(group, 0)
             visits[group] += bucket['visits'].get(group, 0)
@@ -431,7 +583,8 @@ def window(hours, back, oldest=None):
             for what, n in bucket.get(name, {}).items():
                 lists[name][what] += n
     reaches = oldest or (min(held) if held else None)
-    out = {'requests': req, 'visits': visits, 'bytes': size, 'status': dict(sorted(status.items())),
+    out = {'requests': req, 'visits': visits, 'views': views, 'bytes': size,
+           'status': dict(sorted(status.items())),
            'since': (reaches + ':00:00+00:00') if reaches else None,
            'hours': len(held), 'full': bool(reaches) and reaches <= first}
     for name, rows in lists.items():
@@ -453,6 +606,13 @@ def main():
         kept = json.loads(store.read_text())
     except (OSError, ValueError):
         kept = {}
+    if kept and kept.get('rules') != RULES:
+        # Counted by other rules -- before 2 Dec, every browser a person on its word. Hours like that
+        # can't be added to these, and left alone they would hold the windows wrong for a week, so the
+        # count starts again from the logs on disk: the live one now, and the rolled ones a file a
+        # minute, oldest first, as on the first run. Each window says how far back that reaches.
+        print(f'{args.site}: counted by other rules; counting again from the logs')
+        kept = {}
     hours = kept.get('hours') or {}
     for bucket in hours.values():
         # An hour saved by an older version of this script holds none of the lists that version
@@ -462,13 +622,15 @@ def main():
             bucket.setdefault(name, blank)
     seen = kept.get('seen') or {}
     old_seen = kept.get('old_seen') or {}
+    tells = kept.get('tells') or {}
+    old_tells = kept.get('old_tells') or {}
     state = kept.get('log') or {}
     host = args.host or args.site
 
     read, state = catch_up(args.log, state,
-                           counter(hours, seen, args.state, host),
-                           counter(hours, old_seen, args.state, host),
-                           lambda after: counter(hours, seen, args.state, host, after=after))
+                           counter(hours, seen, tells, args.state, host),
+                           counter(hours, old_seen, old_tells, args.state, host),
+                           lambda after: counter(hours, seen, tells, args.state, host, after=after))
     for bucket in hours.values():
         trim(bucket)
 
@@ -476,14 +638,17 @@ def main():
     hours = {h: b for h, b in sorted(hours.items()) if h >= oldest}
     stale = time.time() - VISIT_GAP * 2
     seen = {who: when for who, when in seen.items() if when > stale}
+    tells = {who: visit for who, visit in tells.items() if who in seen}
     left = len(state.get('old') or ())
     if not left:                    # the backfill is done; its visitors are nobody's business now
-        old_seen = {}
+        old_seen, old_tells = {}, {}
     elif old_seen:                  # only the last hour of it is needed to carry visits across a file
         edge = max(old_seen.values()) - VISIT_GAP * 2
         old_seen = {who: when for who, when in old_seen.items() if when > edge}
+        old_tells = {who: visit for who, visit in old_tells.items() if who in old_seen}
 
-    write(store, {'hours': hours, 'seen': seen, 'old_seen': old_seen, 'log': state}, private=True)
+    write(store, {'rules': RULES, 'hours': hours, 'seen': seen, 'old_seen': old_seen, 'tells': tells,
+                  'old_tells': old_tells, 'log': state}, private=True)
     write(Path(args.out), {
         'site': args.site,
         'host': host,
