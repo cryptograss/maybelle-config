@@ -505,3 +505,22 @@ def test_hours_counted_by_other_rules_are_counted_again_from_the_logs(tmp_path, 
     assert json.loads((tmp_path / 'state' / 'hours.json').read_text())['rules'] == 2
     again = run(tmp_path)                                       # and the next run counts nothing twice
     assert again['read'] == 0 and again['windows']['24h']['visits'] == day['visits']
+
+
+@pytest.mark.parametrize('method', ['POST', 'HEAD'])
+def test_a_form_sent_from_our_page_is_not_evidence(tmp_path, now, method):
+    """re, #ops.performance, 2 Dec: a form sent from one of our pages names it as its Referer as surely as
+    a stylesheet does, and a bot forges that for nothing. The sweep makes one POST to api.php a visitor;
+    with a Referer, each would have made a person of a login form. A HEAD is no browser's either."""
+    login = '/index.php?title=Special:UserLogin'
+    (tmp_path / 'access.log').write_text(''.join(
+        line(now - 100 + n, login, ip=f'192.0.2.{n}', dest='document')
+        + line(now - 99 + n, '/api.php', ip=f'192.0.2.{n}', method=method,
+               referer=f'https://pickipedia.xyz{login}')
+        + line(now - 98 + n, '/index.php?title=Special:UserLogin&action=submitlogin', ip=f'192.0.2.{n}',
+               method=method, referer=f'https://pickipedia.xyz{login}')
+        for n in range(3)) + read(now - 30, '/wiki/Doc_Watson'))
+    three = run(tmp_path)['windows']['3h']
+    assert three['visits'] == {'people': 1, 'crawlers': 3, 'ours': 0}
+    assert three['views'] == 1 and three['pages'] == [{'what': '/wiki/Doc_Watson', 'n': 1}]
+    assert three['requests'] == {'people': 2, 'crawlers': 9, 'ours': 0}

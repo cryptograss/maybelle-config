@@ -42,8 +42,9 @@ the open):
   - A referring URL keeps its host and path, never its query string: that is where a search engine
     puts what was typed.
   - A program is named (mwclient, Googlebot, curl), because a program's name is the answer to "what
-    are these million asks". A person is never named: every browser is "a browser", since a
-    browser's user agent, kept with what it asked for, is most of a fingerprint.
+    are these million asks". A browser never is: it is "a person's browser" once it has drawn one of
+    our pages and "calls itself a browser" until then, since a browser's user agent, kept with what it
+    asked for, is most of a fingerprint.
   - Paths that carry a live secret never reach the log at all (skip_log, in each site's Caddyfile).
 
 Run as the caddy user, once a minute, by the timer beside this.  Usage:
@@ -265,8 +266,15 @@ def drew_ours(req, headers, path, page):
     left out on purpose -- a crawler can send a Referer as easily as a person can click one.
 
     Checked in a browser on 2 Dec: on PickiPedia every load.php, image and api.php ask a page makes
-    carries the page as its Referer, and on magenta so does every poll."""
-    if page or NOT_DRAWN.search(path):
+    carries the page as its Referer, and on magenta so does every poll.
+
+    A GET, and only a GET. A form sent from one of our pages names that page as its Referer too, and a
+    bot that forges one does it for free: the sweep at PickiPedia's sign-in forms makes one POST to
+    api.php a visitor (1,875 from 1,855, on the live dashboard), and if those carry a Referer, re
+    showed 562 readers counted as 4,392 people (#ops.performance, 2 Dec). Every page a browser draws
+    makes GETs -- its stylesheet, its pictures, magenta's polls -- so no reader is lost. Not HEAD
+    either: no browser draws a page with one, and robots send them."""
+    if page or NOT_DRAWN.search(path) or (req.get('method') or 'GET') != 'GET':
         return False
     came = urlsplit(first(headers, 'Referer'))
     return bool(came.netloc) and bare_host(came.netloc) == bare_host(req.get('host'))
