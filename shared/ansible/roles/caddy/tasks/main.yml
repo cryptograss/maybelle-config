@@ -1,11 +1,29 @@
 ---
-- name: Install Caddy (from Ubuntu universe repository)
-  apt:
-    name: caddy
-    state: present
-    update_cache: yes
-    cache_valid_time: 3600
-    lock_timeout: 120
+# Caddy from its GitHub release: the .deb, checked against the release's own
+# SHA-512 list, as pickipedia-vps and delivery-kid install it. Installed where
+# there's no Caddy, and over any Caddy older than caddy_version: that replaces
+# Ubuntu's 2.6.2, which can't offer post-quantum TLS. A newer one is left be.
+# Our Caddyfile survives the swap (the apt module keeps changed config files)
+# and is written again just below anyway.
+- name: Which Caddy is installed?
+  command: dpkg-query -W -f=${Version} caddy
+  register: caddy_installed
+  changed_when: false
+  failed_when: false
+
+- name: Install Caddy from its GitHub release
+  when: caddy_installed.rc != 0 or caddy_installed.stdout is version(caddy_version, '<')
+  block:
+    - name: Fetch the Caddy .deb, checked against the release's SHA-512 list
+      get_url:
+        url: "https://github.com/caddyserver/caddy/releases/download/v{{ caddy_version }}/caddy_{{ caddy_version }}_linux_amd64.deb"
+        dest: "/tmp/caddy_{{ caddy_version }}_linux_amd64.deb"
+        checksum: "sha512:https://github.com/caddyserver/caddy/releases/download/v{{ caddy_version }}/caddy_{{ caddy_version }}_checksums.txt"
+
+    - name: Install Caddy
+      apt:
+        deb: "/tmp/caddy_{{ caddy_version }}_linux_amd64.deb"
+        lock_timeout: 120
 
 - name: Create Caddy config directory
   file:

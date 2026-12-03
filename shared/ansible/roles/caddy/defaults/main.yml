@@ -1,0 +1,6 @@
+---
+# The Caddy maybelle and hunter run, from its GitHub release, as pickipedia-vps
+# and delivery-kid do. Ubuntu's own package is 2.6.2, built with a Go too old
+# for post-quantum TLS: magenta and Jenkins offered only X25519, where every
+# server on 2.11 offers X25519MLKEM768 (magent, #urandom.pqc-fuss, 3 Dec 2026).
+caddy_version: "2.11.7"
