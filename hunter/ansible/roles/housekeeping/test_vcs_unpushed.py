@@ -399,3 +399,74 @@ def test_refs_this_cannot_read_are_said_not_passed_over(base):
     found = vcs.run(base, base / 'vcs-backup')
     assert list(found) == ['emergent-re/re/workspace/as-reftable']
     assert 'reftable' in found['emergent-re/re/workspace/as-reftable']['error']
+
+
+# --- memory notes (Justin, ops, 3 Dec 2026: is hunter still cheap to lose?) ---
+
+def note(home, project, name, text):
+    path = home / '.claude/projects' / project / 'memory' / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text)
+    return path
+
+
+def test_memory_notes_are_kept_and_listed(base):
+    home = base / 'emergent-re/agents/re'
+    note(home, '-moods-ops', 'MEMORY.md', '- [x](x.md) one\n')
+    note(home, '-moods-ops', 'x.md', 'a fact\n')
+    note(home, '-moods-ops', 'scratch.txt', 'not a note\n')
+    out = base / 'vcs-backup'
+    assert vcs.run(base, out) == {}  # nothing unpushed: the notes aren't checkouts
+    kept = out / 'emergent-re/re/claude-memory/-moods-ops'
+    assert sorted(p.name for p in kept.iterdir()) == ['MEMORY.md', 'x.md']
+    assert (kept / 'x.md').read_text() == 'a fact\n'
+    assert json.loads((out / 'manifest.json').read_text())['memory_notes'] == {'emergent-re/re': 2}
+
+
+def test_a_note_that_is_a_symlink_is_not_followed(base, tmp_path):
+    secret = tmp_path / 'root-only'
+    secret.write_text('a secret of root\n')
+    home = base / 'justin/home'
+    note(home, 'p', 'real.md', 'kept\n')
+    (home / '.claude/projects/p/memory/evil.md').symlink_to(secret)
+    out = base / 'vcs-backup'
+    vcs.run(base, out)
+    kept = out / 'justin/magent/claude-memory/p'
+    assert sorted(p.name for p in kept.iterdir()) == ['real.md']
+
+
+@pytest.mark.parametrize('level', ['.claude', '.claude/projects', '.claude/projects/p', '.claude/projects/p/memory'])
+def test_no_level_of_the_path_is_followed_through_a_symlink(base, tmp_path, level):
+    elsewhere = tmp_path / 'elsewhere'
+    note(elsewhere, 'p', 'leak.md', 'should stay put\n')  # elsewhere/.claude/projects/p/memory/leak.md
+    home = base / 'justin/home'
+    link = home / level
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(elsewhere / level)
+    out = base / 'vcs-backup'
+    vcs.run(base, out)
+    assert not (out / 'justin/magent/claude-memory').exists()
+    assert 'memory_notes' in json.loads((out / 'manifest.json').read_text())
+
+
+def test_a_note_too_big_is_left(base, monkeypatch):
+    monkeypatch.setattr(vcs, 'NOTE', 10)
+    home = base / 'justin/home'
+    note(home, 'p', 'small.md', 'ok\n')
+    note(home, 'p', 'big.md', 'x' * 11)
+    out = base / 'vcs-backup'
+    vcs.run(base, out)
+    assert sorted(p.name for p in (out / 'justin/magent/claude-memory/p').iterdir()) == ['small.md']
+
+
+def test_a_home_without_notes_writes_nothing_for_them(base, monkeypatch, tmp_path):
+    # A home with no .claude: were a missing level opened with a dir_fd of None, the next would be read
+    # from the working directory, and this projects/ there copied as the home's.
+    monkeypatch.chdir(tmp_path)
+    stray = tmp_path / 'projects/p/memory/cwd.md'
+    stray.parent.mkdir(parents=True)
+    stray.write_text('from the working directory\n')
+    out = base / 'vcs-backup'
+    vcs.run(base, out)
+    assert sorted(p.name for p in out.iterdir()) == ['manifest.json']
+    assert json.loads((out / 'manifest.json').read_text())['memory_notes'] == {}

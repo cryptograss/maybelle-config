@@ -13,6 +13,13 @@ Cryptograss:Moods as Directories), and writes for each checkout that has any:
     <out>/manifest.json                                             what was found, and when
 
 A file git doesn't track is not kept: one never `git add`ed, or one in a directory that is no checkout.
+One exception, as small as it is unrebuildable: Claude Code's memory notes in each home
+(.claude/projects/<project>/memory/*.md), which live in no repository and no record, and go to
+
+    <out>/<container>/<home>/claude-memory/<project>/<note>.md
+
+(Justin, ops, 3 Dec 2026: is hunter still cheap to lose?). Transcripts are left: the record on
+maybelle holds what was said, and they run to gigabytes.
 What this could not read is in the manifest too, never passed over: a worktree under "unread" with the
 reason, a whole checkout under "error".
 
@@ -51,6 +58,8 @@ INSIDE_HOME = Path('/home')    # /home/<agent>; and /home/magent, the container'
 LINE = 4096                    # HEAD, a loose ref, a worktree's gitdir: one line each
 PACKED = 64 * 1024 * 1024      # packed-refs, shallow
 INDEX = 256 * 1024 * 1024      # a worktree's index
+NOTE = 1024 * 1024             # one memory note
+NOTES = 2000                   # notes kept from one project's memory directory
 # A full ref name starts with refs/, so git can't take it for an option, as it would a branch someone named
 # --output=/somewhere; and none of what git's own rule for ref names leaves out.
 FULL_REF = re.compile(r'refs/[^\s\x00-\x1f\x7f~^:?*\[\\]+')
@@ -102,6 +111,69 @@ def copy(src, dest, limit):
     dest.write_bytes(got[0])
     os.utime(dest, ns=(got[1].st_atime_ns, got[1].st_mtime_ns))
     return True
+
+
+def opendir(name, dir_fd=None):
+    """A directory's descriptor, opened from dir_fd's, never through a symlink; None if it isn't one."""
+    try:
+        return os.open(name, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+    except (OSError, ValueError):
+        return None
+
+
+def read_at(dir_fd, name, limit):
+    """A regular file's bytes, opened from dir_fd, never through a symlink, never more than limit; or None."""
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dir_fd)
+    except (OSError, ValueError):
+        return None
+    with os.fdopen(fd, 'rb') as f:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            return None
+        data = f.read(limit + 1)
+    return data if len(data) <= limit else None
+
+
+def memories(home, dest):
+    """Copy a home's memory notes, .claude/projects/<project>/memory/*.md, to dest/<project>/; how many.
+
+    Every level is opened from the one above it with O_NOFOLLOW, so a home can't turn any part of the
+    path into a symlink and have root copy a file of root's into the backup. Names come from a listing,
+    so none is '..' or holds a '/'."""
+    kept, opened = 0, []
+
+    def down(name, parent):
+        if parent is None:  # never opened from the working directory, as a dir_fd of None would
+            return None
+        fd = opendir(name, parent)
+        if fd is not None:
+            opened.append(fd)
+        return fd
+
+    try:
+        top = opendir(str(home))
+        if top is not None:
+            opened.append(top)
+        projects = down('projects', down('.claude', top))
+        if projects is None:
+            return 0
+        for project in sorted(os.listdir(projects)):
+            memory = down('memory', down(project, projects))
+            if memory is None:
+                continue
+            notes = sorted(n for n in os.listdir(memory) if n.endswith('.md'))[:NOTES]
+            for note in notes:
+                data = read_at(memory, note, NOTE)
+                if data is None:
+                    continue
+                target = dest / project / note
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(data)
+                kept += 1
+    finally:
+        for fd in opened:
+            os.close(fd)
+    return kept
 
 
 def homes(base):
@@ -322,10 +394,17 @@ def run(base, out):
     if part.exists():
         shutil.rmtree(part)
     part.mkdir(parents=True)
-    found = {}
+    found, notes = {}, {}
     for container, home_name, home, root, inside in homes(base):
         if home.resolve() == out.resolve() or container in (out.name, part.name):
             continue
+        if container != 'moods':
+            try:
+                kept = memories(home, part / container / home_name / 'claude-memory')
+            except Exception as e:  # a home's notes that can't be read don't stop its checkouts
+                kept = f'{type(e).__name__}: {e}'[:300]
+            if kept:
+                notes[f'{container}/{home_name}'] = kept
         for repo in checkouts(root):
             rel = repo.relative_to(home)
             key = f'{container}/{home_name}/{rel}'
@@ -339,7 +418,8 @@ def run(base, out):
             if summary:
                 found[key] = summary
     (part / 'manifest.json').write_text(json.dumps(
-        {'at': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'found': found}, indent=1))
+        {'at': datetime.now(timezone.utc).isoformat(timespec='seconds'), 'found': found, 'memory_notes': notes},
+        indent=1))
     if out.exists():
         shutil.rmtree(out)
     part.rename(out)
