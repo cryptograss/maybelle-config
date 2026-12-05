@@ -230,3 +230,22 @@
     - docker-builder-prune.timer
     - hunter-disk-report.timer
     - hunter-vcs-unpushed.timer
+
+# Run the unpushed-work job once, now, in its sandbox, and fail the deploy if it fails: what a container
+# could not stand in for (the system-call filter, the namespaces) is tried while someone is watching,
+# not an hour later in a log (re's review, docs-tests-qa, 5 Dec). A oneshot: start waits for it to end.
+# About a minute and a half on 5 Dec, over 22 checkouts.
+- name: The time, before the unpushed-work job runs (ansible_date_time is the play's start, not now)
+  command: date +%s
+  register: vcs_started
+  changed_when: false
+
+- name: The unpushed-work job, once, in its sandbox
+  command: systemctl start hunter-vcs-unpushed.service
+  changed_when: false
+
+- name: Its backup was written by that run, where maybelle pulls it from
+  stat:
+    path: /opt/magenta/vcs/backup/manifest.json
+  register: vcs_manifest
+  failed_when: not vcs_manifest.stat.exists or (vcs_manifest.stat.mtime | int) < (vcs_started.stdout | int)

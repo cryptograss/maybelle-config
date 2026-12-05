@@ -12,6 +12,7 @@ and nothing at run time would say so if they drifted apart:
 
 import importlib.util
 import shlex
+import subprocess
 from pathlib import Path
 
 import yaml
@@ -90,3 +91,41 @@ def test_its_own_directory_is_not_taken_for_a_home(tmp_path):
     (base / 'justin' / 'home' / 'workspace').mkdir(parents=True)
     assert [h[0] for h in vcs.homes(base)] == ['justin']
     assert vcs.run(base, out) == {}
+
+
+def committed_on_no_remote(repo):
+    repo.mkdir(parents=True)
+    for args in (['init', '-q', '-b', 'main'], ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q',
+                                                '--allow-empty', '-m', 'only here']):
+        subprocess.run(['git', *args], cwd=repo, check=True, capture_output=True)
+
+
+def test_a_container_named_like_the_output_is_still_kept(tmp_path):
+    """Its own directory is skipped by where it is, not by its name: a container called "backup" is
+    somebody's, and its work is kept (re, 5 Dec, who found the old by-name skip passing it over)."""
+    base = tmp_path / 'opt'
+    out = base / argument('--out').relative_to(argument('--base-dir'))
+    for container in (out.name, out.name + '.part', 'justin'):
+        committed_on_no_remote(base / container / 'home' / 'workspace' / 'r')
+    found = vcs.run(base, out)
+    assert sorted(found) == sorted(f'{c}/magent/workspace/r' for c in (out.name, out.name + '.part', 'justin'))
+
+
+def test_an_output_beside_the_homes_is_still_not_walked(tmp_path):
+    """The old layout, the output directly under the base, holding what looks like a home: still its own."""
+    base = tmp_path / 'opt'
+    committed_on_no_remote(base / 'justin' / 'home' / 'workspace' / 'r')
+    out = base / 'vcs-backup'
+    committed_on_no_remote(out / 'home' / 'workspace' / 'r')
+    assert sorted(vcs.run(base, out)) == ['justin/magent/workspace/r']
+
+
+def test_the_deploy_runs_it_once_and_checks_what_it_wrote():
+    """A container could not stand in for the system-call filter or the namespaces: the deploy runs the job
+    in its sandbox, after the unit is in place, and fails unless the manifest is new (re's review, 5 Dec)."""
+    names = [t.get('name') for t in tasks()]
+    run = names.index('The unpushed-work job, once, in its sandbox')
+    assert names.index('Unpushed-work service') < names.index('Enable the housekeeping timers') < run
+    assert tasks()[run]['command'] == 'systemctl start hunter-vcs-unpushed.service'
+    check = tasks()[run + 1]
+    assert check['stat']['path'] == str(argument('--out') / 'manifest.json')
