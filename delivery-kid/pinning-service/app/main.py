@@ -9,7 +9,7 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
-from .routes import health, albums, drafts, content, enrich, torrent, staging, peaks, repackage, upload
+from .routes import health, albums, drafts, content, enrich, torrent, staging, peaks, repackage, upload, download
 from .routes.content import log_pre_handler_failure
 
 # Configure logging
@@ -118,6 +118,7 @@ app.include_router(torrent.router)
 app.include_router(staging.router)
 app.include_router(peaks.router)
 app.include_router(repackage.router)
+app.include_router(download.router)
 
 
 @app.get("/")
