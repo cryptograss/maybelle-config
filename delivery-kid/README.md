@@ -38,6 +38,10 @@ TLS names and routes:
 - `delivery-kid.cryptograss.live`: the API paths go to `localhost:3001`;
   `/webseed/{cid}/{name}/{path}` is rewritten to `/ipfs/{cid}/{path}` on the
   gateway (BEP 19 webseeds, so a torrent client can fetch from IPFS too);
+  `/download/{cid}/video` and `/download/{cid}/audio` send a video Release
+  as one MP4, or its sound as one Ogg (M4A for the early AAC ones), copied
+  out of its HLS segments by ffmpeg as they're sent, for the Release page's
+  download buttons; content this node doesn't hold is refused;
   `/audit-latest.json` is served from `/var/lib/delivery-kid-audit` (written
   by maybelle's audit cron, read by `Special:DeliveryKidAudit`).
 - `ipfs.delivery-kid.cryptograss.live`: the gateway, `localhost:8080`.
