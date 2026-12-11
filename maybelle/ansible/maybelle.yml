@@ -812,6 +812,12 @@
         job: "/usr/local/bin/deploy-to-nfs.sh"
         minute: "*/2"
 
+    - name: The smoke test a wiki deploy runs after it (smoke-pickipedia.sh)
+      copy:
+        src: "{{ playbook_dir }}/../scripts/smoke-pickipedia.sh"
+        dest: /usr/local/bin/smoke-pickipedia.sh
+        mode: '0755'
+
     - name: Create PickiPedia production deploy script
       copy:
         dest: /usr/local/bin/deploy-pickipedia-to-vps.sh
@@ -869,6 +875,10 @@
               # Success - remove marker and log
               rm -f "$MARKER_FILE"
               echo "$(date): PickiPedia deploy successful" >> "$LOG_FILE"
+
+              # The smoke test against the live wiki, its tally a SMOKE line in this log (cron-health's
+              # "pickipedia smoke" stage reads it). Never fails the deploy.
+              /usr/local/bin/smoke-pickipedia.sh "$BUILD_DIR" "$LOG_FILE"
 
               # Blue Railroad import now handled by Jenkins job (pickipedia-import-bluerailroad)
               # running every even minute via the Python bot

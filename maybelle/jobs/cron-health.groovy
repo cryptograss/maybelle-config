@@ -127,6 +127,43 @@ pipelineJob('cron-health') {
                             }
                         }
 
+                        // smoke.py against the live wiki, run by the wiki deploy (smoke-pickipedia.sh), its tally a SMOKE
+                        // line in the deploy log: red when the last run failed or couldn't run, or when no run has
+                        // happened for 3 hours while deploys aren't paused (Justin, #ramp, 11 Dec 2026, row 96).
+                        stage('pickipedia smoke') {
+                            steps {
+                                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                                    sh """
+                                        mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/pickipedia smoke"' EXIT
+                                        LOG="/var/log/pickipedia-deploy.log"
+                                        PAUSE_FILE="/var/jenkins_home/.pickipedia-deploy-paused"
+                                        STALE_HOURS=3
+
+                                        echo "=== pickipedia smoke ==="
+                                        LAST=\\$(grep ' SMOKE ' "\\$LOG" 2>/dev/null | tail -1 || true)
+                                        if [ -z "\\$LAST" ]; then
+                                            echo "FAIL: no SMOKE line in \\$LOG: the smoke test has never run after a deploy"
+                                            exit 1
+                                        fi
+                                        LAST_EPOCH=\\$(date -d "\\$(echo "\\$LAST" | cut -d' ' -f1)" +%s 2>/dev/null || echo 0)
+                                        AGE=\\$(( (\\$(date +%s) - LAST_EPOCH) / 3600 ))
+                                        STATE=\\$(echo "\\$LAST" | cut -d' ' -f3)
+                                        echo "Last run: \\$LAST (\\$AGE hours ago)"
+                                        if [ "\\$STATE" != "OK" ]; then
+                                            echo "FAIL: the last smoke run was \\$STATE"
+                                            grep -A20 -F "\\$LAST" "\\$LOG" | tail -n +2 | grep '^    ' | head -20
+                                            exit 1
+                                        fi
+                                        if [ "\\$AGE" -ge "\\$STALE_HOURS" ] && [ ! -f "\\$PAUSE_FILE" ]; then
+                                            echo "FAIL: no smoke run for \\$AGE hours"
+                                            exit 1
+                                        fi
+                                        echo "OK"
+                                    """
+                                }
+                            }
+                        }
+
                         stage('pickipedia backup') {
                             steps {
                                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
