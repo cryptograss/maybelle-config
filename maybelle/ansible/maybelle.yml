@@ -902,7 +902,7 @@
           set -euo pipefail
           DIR=/mnt/persist/hunter-vcs
           mkdir -p "$DIR/latest" "$DIR/daily"
-          rsync -a --delete root@hunter.cryptograss.live:/opt/magenta/vcs-backup/ "$DIR/latest/"
+          rsync -a --delete root@hunter.cryptograss.live:/opt/magenta/vcs/backup/ "$DIR/latest/"
           today="$DIR/daily/$(date -u +%F)"
           [ -e "$today" ] || cp -al "$DIR/latest" "$today"
           find "$DIR/daily" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
