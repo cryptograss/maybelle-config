@@ -1,0 +1,90 @@
+{
+ "pages": [
+  {
+   "title": "Release:Bafybeiavz2kvaf4rfv7q46hxse4fk2tcqpzm4mgr67jbdqa2wpdarcie5y",
+   "pageid": 652,
+   "model": "release-yaml",
+   "text": "bittorrent_infohash: 5de41bdab53d5690e9daad8c8732eb5c9daac7c2\nbittorrent_trackers:\n- udp://tracker.opentrackr.org:1337/announce\n- udp://tracker.openbittorrent.com:6969/announce\n- udp://open.stealth.si:80/announce\n- udp://exodus.desync.com:6969/announce\ndescription: 'Video from Blue Railroad Token #3'\nfile_size: 47250291\nfile_type: video/webm\nipfs_cid: Bafybeiavz2kvaf4rfv7q46hxse4fk2tcqpzm4mgr67jbdqa2wpdarcie5y\npinned_on:\n- delivery-kid\nrelease_type: blue-railroad\nthumbnail: Blue_Railroad_Video_bafybeiavz2kvaf4rfv7q46hxse4fk2tcqpzm4mgr67jbdqa2wpdarcie5y.jpg\ntitle: 'Blue Railroad Train (Squats) #3, #4'"
+  },
+  {
+   "title": "Release:Bafybeidyaqzk4o72h64p6fyhf5e4a3bowgclsyzzpd7ksbmqkqmkrfwccq",
+   "pageid": 760,
+   "model": "release-yaml",
+   "text": "bittorrent_infohash: abad6fc005edaa6cdd977b6774e82a01dcceddfb\nbittorrent_torrent_url: https://delivery-kid.cryptograss.live/torrent/abad6fc005edaa6cdd977b6774e82a01dcceddfb.torrent\nbittorrent_trackers:\n- udp://tracker.opentrackr.org:1337/announce\n- udp://tracker.openbittorrent.com:6969/announce\n- udp://open.stealth.si:80/announce\n- udp://exodus.desync.com:6969/announce\nbittorrent_webseeds:\n- https://ipfs.delivery-kid.cryptograss.live/ipfs/Bafybeidyaqzk4o72h64p6fyhf5e4a3bowgclsyzzpd7ksbmqkqmkrfwccq\ndelete: true\ndescription: 'Video from Blue Railroad Submission #5'\nfile_size: 39380710\nfile_type: video/webm\nipfs_cid: bafybeidyaqzk4o72h64p6fyhf5e4a3bowgclsyzzpd7ksbmqkqmkrfwccq\npinned_on: []\nrelease_type: blue-railroad\nthumbnail: Blue_Railroad_Video_bafybeidyaqzk4o72h64p6fyhf5e4a3bowgclsyzzpd7ksbmqkqmkrfwccq.jpg\ntitle: Blue Railroad Submission 5\nremoval_reason: dupe of [[Release:QmWR9M27jiJfaR5KHedQCsEhg5uva6o71uz4rJaRvL9Gkj]]"
+  },
+  {
+   "title": "Release:QmNogiUdf4xR98WZ3beGCUHJJ9RK9gkd91dsBKereUNVBd",
+   "pageid": 3419,
+   "model": "release-yaml",
+   "text": "blockheight: 20570435\ncreated_at: '2026-11-11T16:40:36.912604+00:00'\nfile_size: 11024717\nfile_type: audio/mp3\npinned_on:\n- delivery-kid\nrelease_type: other\ntitle: Immutable Strings - Reuben's Train (from web3summit 2024)\nupload_blockheight: 26392924\nuploaded_by: wiki:JMyles\nbittorrent_infohash: 2eec305ab25b897bfc14e2cb9a8be1443b7b1ded\nbittorrent_torrent_url: https://delivery-kid.cryptograss.live/torrent/2eec305ab25b897bfc14e2cb9a8be1443b7b1ded.torrent\nbittorrent_trackers:\n- udp://tracker.opentrackr.org:1337/announce\n- udp://tracker.openbittorrent.com:6969/announce\n- udp://open.stealth.si:80/announce\n- udp://exodus.desync.com:6969/announce\nbittorrent_webseeds:\n- https://delivery-kid.cryptograss.live/webseed/QmNogiUdf4xR98WZ3beGCUHJJ9RK9gkd91dsBKereUNVBd/"
+  },
+  {
+   "title": "Release:QmPQbCpdWbjNuXXb11vCx8NKiNR4vwYvJVG3Rgfpkatpb1",
+   "pageid": 3462,
+   "model": "release-yaml",
+   "text": "created_at: '2026-11-13T01:31:02.834439+00:00'\nfile_size: 13506810\nfile_type: video/mp4\npinned_on:\n- delivery-kid\nrelease_type: video\ntitle: ICE Propaganda video using \"American Dreaming\"\ntranscode:\n  audio_tracks:\n  - alternate_rendition: false\n    bitrate: 128k\n    channels: 2\n    default: true\n    name: track1\n    source_stream: 0\n  audio_tracks_skipped: []\n  ffmpeg_settings:\n    audio_bitrate: 128k\n    audio_codec: libopus\n    crf: 35\n    gop: 180\n    hls_segment_duration: 6\n    hls_segment_type: fmp4\n    pix_fmt: yuv420p\n    preset: 10\n    source_fps: 30.0\n    video_codec: libsvtav1\n  method: local-ffmpeg\n  output_audio_codec: opus\n  output_codec: av1\n  output_height: 1280\n  output_pix_fmt: yuv420p\n  output_width: 720\n  poster: poster.jpg\n  royalty_free: true\n  segment_count: 30\n  source:\n    audio_codec: aac\n    duration_seconds: 59.927846\n    format: QuickTime / MOV\n    height: 1280\n    pix_fmt: yuv420p\n    size_bytes: 13506810\n    video_codec: h264\n    width: 720\n  source_transfer: sdr\n  stereo_rungs: []\n  tone_map_skipped: null\n  tone_mapped: false\n  total_output_size_bytes: 16222719\n  variants:\n  - audio_bitrate: 128k\n    crf: 34\n    height: 720\n    name: 720p\n  - audio_bitrate: 96k\n    crf: 36\n    height: 360\n    name: 360p\n  - audio_bitrate: 160k\n    crf: null\n    height: null\n    name: audio\nupload_blockheight: 26402678\nuploaded_by: wiki:JMyles\nbittorrent_infohash: 469600177b59a7c0b12af26827bb995ce7d5f9d2\nbittorrent_torrent_url: https://delivery-kid.cryptograss.live/torrent/469600177b59a7c0b12af26827bb995ce7d5f9d2.torrent\nbittorrent_trackers:\n- udp://tracker.opentrackr.org:1337/announce\n- udp://tracker.openbittorrent.com:6969/announce\n- udp://open.stealth.si:80/announce\n- udp://exodus.desync.com:6969/announce\nbittorrent_webseeds:\n- https://delivery-kid.cryptograss.live/webseed/QmPQbCpdWbjNuXXb11vCx8NKiNR4vwYvJVG3Rgfpkatpb1/"
+  },
+  {
+   "title": "Release:QmUWtV7fG1K9pM5TQSf5c38vmh9MtU6p3VNQuzaxvYr6ep",
+   "pageid": 694,
+   "model": "release-yaml",
+   "text": "title: Justin Myles Holmes - 4masks (RC1)\nblockheight: 24638686\npinned_on:\n- delivery-kid\nbittorrent_infohash: 09aff716cbea6abca20bc690981334277c12888b\nbittorrent_trackers:\n- udp://tracker.opentrackr.org:1337/announce\n- udp://tracker.openbittorrent.com:6969/announce\n- udp://open.stealth.si:80/announce\n- udp://exodus.desync.com:6969/announce\nbittorrent_webseeds:\n- https://delivery-kid.cryptograss.live/webseed/QmUWtV7fG1K9pM5TQSf5c38vmh9MtU6p3VNQuzaxvYr6ep/\nrelease_type: record\ntracks:\n- cid: QmXJ8Ko7nx4SDrvRh3J5AZDjHf46UWbW3SaVymRhEhqHBv\n  title: Silver 44\n  track_number: 1\n- cid: QmcBuh5HCvVCCdCz6KqWf891QkXeKc3T7QBaToYE8mSLtS\n  title: Paint Exchange\n  track_number: 2\n- cid: QmdvL8HKzQjnFBMk7tax8xgkpvnW35indYGHVoYe9nfo6m\n  title: Moon Factory\n  track_number: 3\n- cid: QmUv9JBkAtzcjEWVPYbxvxbsqkm6sGyZSCC8M5ruTNAB8d\n  title: Proximity\n  track_number: 4\n- cid: QmS3QEZFa1c75BBa9vwNEsXkS6GBmS75Cs6RyDJBXqRx8a\n  title: August\n  track_number: 5\n- cid: QmX4AtCi3kZr3up9KhVG18nZxbtJ1vrMpWj3J1FeSUHLmN\n  title: Barlows\n  track_number: 6\n- cid: QmSPw4cKQrCpeqzok2U8FAUEzZnwjr6FwjCDTcHYJb9Vgt\n  title: Drowsy Maggie\n  track_number: 7\n- cid: QmbKXEfZckUWiHeMgXQB8faPQfNCjCYhrg7miXNL2dmNfS\n  title: Swords to Ploughshares\n  track_number: 8\n- cid: QmehJqfkArXa69R23mh52Z6zBuy749kg4dH1jYDBL4TWwx\n  title: Masks\n  track_number: 9\n- cid: QmZunwcFkZfUc3LS6XxSpXdCSUGzJEdumxBQxjushdGjqQ\n  title: Victory\n  track_number: 10\n- cid: QmT8uxcZVGNud3uiMz26h1EnxffhUJuNo8bRV6fgkSyTLP\n  title: Cicada Song\n  track_number: 11"
+  },
+  {
+   "title": "Release:QmUdQW5KDBQ1wezXRXMRWukWosxi9wDD5zWyQTQ7CEfPwZ",
+   "pageid": 4006,
+   "model": "release-yaml",
+   "text": "blockheight: 26585340\ncreated_at: '2026-12-08T18:20:51.139215+00:00'\nfile_size: 192633666\nfile_type: video/mp4\npinned_on:\n- delivery-kid\nrelease_type: video\ntitle: Amazing little jam at Dee's for Lindsay's listening party\nperformers:\n - Ruth Shumway\n - Lindsay Lou\n - Josh Rilko\n - Kyle Tuttle\ntranscode:\n  audio_tracks:\n  - alternate_rendition: false\n    bitrate: 128k\n    channels: 2\n    default: true\n    name: track1\n    source_stream: 0\n  audio_tracks_skipped: []\n  ffmpeg_settings:\n    audio_bitrate: 128k\n    audio_codec: libopus\n    crf: 35\n    gop: 168\n    hls_segment_duration: 6\n    hls_segment_type: fmp4\n    pix_fmt: yuv420p\n    preset: 10\n    source_fps: 28.074\n    video_codec: libsvtav1\n  method: local-ffmpeg\n  output_audio_codec: opus\n  output_codec: av1\n  output_height: 1080\n  output_pix_fmt: yuv420p\n  output_width: 1920\n  poster: poster.jpg\n  royalty_free: true\n  segment_count: 50\n  source:\n    audio_codec: aac\n    duration_seconds: 78.506722\n    format: QuickTime / MOV\n    height: 1080\n    pix_fmt: yuvj420p\n    size_bytes: 192633666\n    video_codec: hevc\n    width: 1920\n  source_transfer: sdr\n  stereo_rungs: []\n  tone_map_skipped: null\n  tone_mapped: false\n  total_output_size_bytes: 68005112\n  variants:\n  - audio_bitrate: 128k\n    crf: 32\n    height: 1080\n    name: 1080p\n  - audio_bitrate: 128k\n    crf: 34\n    height: 720\n    name: 720p\n  - audio_bitrate: 96k\n    crf: 36\n    height: 360\n    name: 360p\n  - audio_bitrate: 160k\n    crf: null\n    height: null\n    name: audio\nupload_blockheight: 26587204\nuploaded_by: wiki:JMyles\nbittorrent_infohash: 9888d93b0d7f476b28bbac6e4ee59b81c034b68f\nbittorrent_torrent_url: https://delivery-kid.cryptograss.live/torrent/9888d93b0d7f476b28bbac6e4ee59b81c034b68f.torrent\nbittorrent_trackers:\n- udp://tracker.opentrackr.org:1337/announce\n- udp://tracker.openbittorrent.com:6969/announce\n- udp://open.stealth.si:80/announce\n- udp://exodus.desync.com:6969/announce\nbittorrent_webseeds:\n- https://delivery-kid.cryptograss.live/webseed/QmUdQW5KDBQ1wezXRXMRWukWosxi9wDD5zWyQTQ7CEfPwZ/"
+  },
+  {
+   "title": "Release:QmXJ8Ko7nx4SDrvRh3J5AZDjHf46UWbW3SaVymRhEhqHBv",
+   "pageid": 887,
+   "model": "release-yaml",
+   "text": "bittorrent_infohash: 21f5c7b8482b55b2c5e5efae60fe4c3de4682345\nbittorrent_torrent_url: https://delivery-kid.cryptograss.live/torrent/21f5c7b8482b55b2c5e5efae60fe4c3de4682345.torrent\nbittorrent_trackers:\n- udp://tracker.opentrackr.org:1337/announce\n- udp://tracker.openbittorrent.com:6969/announce\n- udp://open.stealth.si:80/announce\n- udp://exodus.desync.com:6969/announce\nbittorrent_webseeds:\n- https://ipfs.delivery-kid.cryptograss.live/ipfs/QmXJ8Ko7nx4SDrvRh3J5AZDjHf46UWbW3SaVymRhEhqHBv\ncanonical_format: flac\nencoding_sizes:\n  flac: 33153404\n  ogg: 8333813\nencodings:\n  flac: QmXJ8Ko7nx4SDrvRh3J5AZDjHf46UWbW3SaVymRhEhqHBv\n  ogg: QmZEoiYVA94kyNSVKy1hkAb8hwW8jdUgJ2XgnzpXaAp8gT\nfile_size: 33153404\nfile_type: audio/flac\nipfs_cid: QmXJ8Ko7nx4SDrvRh3J5AZDjHf46UWbW3SaVymRhEhqHBv\nparent_release: QmUWtV7fG1K9pM5TQSf5c38vmh9MtU6p3VNQuzaxvYr6ep\npinned_on:\n- delivery-kid\nrelease_type: track\ntitle: Silver 44\ntrack_number: 1"
+  },
+  {
+   "title": "Release:QmXJ8Ko7nx4SDrvRh3J5AZDjHf46UWbW3SaVymRhEhqHBv/Metadata",
+   "pageid": 912,
+   "model": "recording-metadata-yaml",
+   "text": null
+  },
+  {
+   "title": "Release:QmbYnW2BpVxwvJZDE3e4iaJcH3xn1QDugRZuofuv1JDkJg",
+   "pageid": 2981,
+   "model": "release-yaml",
+   "text": "blockheight: 26319913\ncreated_at: '2026-11-02T03:04:28.848409+00:00'\nfile_size: 1415480039\nfile_type: video/mp4\nperformers:\n- Justin Myles Holmes\npinned_on:\n- delivery-kid\nrelease_type: video\ntitle: 'Do you use AI subtitiles?  '\ntranscode:\n  audio_tracks:\n  - alternate_rendition: false\n    bitrate: 128k\n    channels: 2\n    default: true\n    name: track1\n    source_stream: 0\n  audio_tracks_skipped: []\n  ffmpeg_settings:\n    audio_bitrate: 128k\n    audio_codec: libopus\n    crf: 35\n    gop: 179\n    hls_segment_duration: 6\n    hls_segment_type: fmp4\n    pix_fmt: yuv420p\n    preset: 10\n    source_fps: 29.784\n    video_codec: libsvtav1\n  method: local-ffmpeg\n  output_audio_codec: opus\n  output_codec: av1\n  output_height: 1920\n  output_pix_fmt: yuv420p\n  output_width: 1080\n  poster: poster.jpg\n  royalty_free: true\n  segment_count: 381\n  source:\n    audio_codec: aac\n    duration_seconds: 570.875656\n    format: QuickTime / MOV\n    height: 1080\n    pix_fmt: yuvj420p\n    size_bytes: 1415480039\n    video_codec: hevc\n    width: 1920\n  source_transfer: sdr\n  stereo_rungs: []\n  tone_map_skipped: null\n  tone_mapped: false\n  total_output_size_bytes: 1503314283\n  variants:\n  - audio_bitrate: 128k\n    crf: 32\n    height: 1080\n    name: 1080p\n  - audio_bitrate: 128k\n    crf: 34\n    height: 720\n    name: 720p\n  - audio_bitrate: 96k\n    crf: 36\n    height: 360\n    name: 360p\n  - audio_bitrate: 160k\n    crf: null\n    height: null\n    name: audio\nupload_blockheight: 26323190\nuploaded_by: wiki:JMyles\nbittorrent_infohash: 535e557942e34a194b29073649c5d38f88d56292\nbittorrent_torrent_url: https://delivery-kid.cryptograss.live/torrent/535e557942e34a194b29073649c5d38f88d56292.torrent\nbittorrent_trackers:\n- udp://tracker.opentrackr.org:1337/announce\n- udp://tracker.openbittorrent.com:6969/announce\n- udp://open.stealth.si:80/announce\n- udp://exodus.desync.com:6969/announce\nbittorrent_webseeds:\n- https://delivery-kid.cryptograss.live/webseed/QmbYnW2BpVxwvJZDE3e4iaJcH3xn1QDugRZuofuv1JDkJg/"
+  },
+  {
+   "title": "Release:Qmc4KxbDdF7Z2SN3PM89Zd9ZZW56wZAneeTgvBAW2gtv9j",
+   "pageid": 667,
+   "model": "release-yaml",
+   "text": "bittorrent_infohash: 43acdd24372c87de3f6be51e793fb4d11ec874d1\nbittorrent_trackers:\n- udp://tracker.opentrackr.org:1337/announce\n- udp://tracker.openbittorrent.com:6969/announce\n- udp://open.stealth.si:80/announce\n- udp://exodus.desync.com:6969/announce\nbittorrent_webseeds:\n- https://delivery-kid.cryptograss.live/webseed/Qmc4KxbDdF7Z2SN3PM89Zd9ZZW56wZAneeTgvBAW2gtv9j/\nipfs_cid: Qmc4KxbDdF7Z2SN3PM89Zd9ZZW56wZAneeTgvBAW2gtv9j\npinned_on:\n- delivery-kid\nrelease_type: record\ntitle: Justin Holmes - Vowel Sounds (encrypted)"
+  },
+  {
+   "title": "Release:QmcBuh5HCvVCCdCz6KqWf891QkXeKc3T7QBaToYE8mSLtS",
+   "pageid": 888,
+   "model": "release-yaml",
+   "text": "bittorrent_infohash: 73bdc7dca0ddd998a21f8872396588ca9741f2e5\nbittorrent_torrent_url: https://delivery-kid.cryptograss.live/torrent/73bdc7dca0ddd998a21f8872396588ca9741f2e5.torrent\nbittorrent_trackers:\n- udp://tracker.opentrackr.org:1337/announce\n- udp://tracker.openbittorrent.com:6969/announce\n- udp://open.stealth.si:80/announce\n- udp://exodus.desync.com:6969/announce\nbittorrent_webseeds:\n- https://ipfs.delivery-kid.cryptograss.live/ipfs/QmcBuh5HCvVCCdCz6KqWf891QkXeKc3T7QBaToYE8mSLtS\ncanonical_format: flac\nencoding_sizes:\n  flac: 18624517\n  ogg: 5017018\nencodings:\n  flac: QmcBuh5HCvVCCdCz6KqWf891QkXeKc3T7QBaToYE8mSLtS\n  ogg: Qmb9KZw5hJ4E3mjw7jbfZS4MpCo6dfhfr1LupK5XA6b2Eh\nfile_size: 18624517\nfile_type: audio/flac\nipfs_cid: QmcBuh5HCvVCCdCz6KqWf891QkXeKc3T7QBaToYE8mSLtS\nparent_release: QmUWtV7fG1K9pM5TQSf5c38vmh9MtU6p3VNQuzaxvYr6ep\npinned_on:\n- delivery-kid\nrelease_type: track\ntitle: Paint Exchange\ntrack_number: 2"
+  },
+  {
+   "title": "Release:Qmcjucfv92pWRKMYTdFQd219VHe6Gpkt7bQaHa5vzuYDYU",
+   "pageid": 3862,
+   "model": "release-yaml",
+   "text": "blockheight: 26535124\ncreated_at: '2026-12-01T20:07:17.842402+00:00'\nfile_size: 111197680\nfile_type: video/mp4\npinned_on:\n- delivery-kid\nrelease_type: video\ntitle: Allman Betts Family Revival w/ Judith Hill\ntranscode:\n  audio_tracks:\n  - alternate_rendition: false\n    bitrate: 128k\n    channels: 2\n    default: true\n    name: track1\n    source_stream: 0\n  audio_tracks_skipped: []\n  ffmpeg_settings:\n    audio_bitrate: 128k\n    audio_codec: libopus\n    crf: 35\n    gop: 178\n    hls_segment_duration: 6\n    hls_segment_type: fmp4\n    pix_fmt: yuv420p\n    preset: 10\n    source_fps: 29.605\n    video_codec: libsvtav1\n  method: local-ffmpeg\n  output_audio_codec: opus\n  output_codec: av1\n  output_height: 1080\n  output_pix_fmt: yuv420p\n  output_width: 1920\n  poster: poster.jpg\n  royalty_free: true\n  segment_count: 32\n  source:\n    audio_codec: aac\n    duration_seconds: 44.722433\n    format: QuickTime / MOV\n    height: 1080\n    pix_fmt: yuvj420p\n    size_bytes: 111197680\n    video_codec: hevc\n    width: 1920\n  source_transfer: sdr\n  stereo_rungs: []\n  tone_map_skipped: null\n  tone_mapped: false\n  total_output_size_bytes: 36035403\n  variants:\n  - audio_bitrate: 128k\n    crf: 32\n    height: 1080\n    name: 1080p\n  - audio_bitrate: 128k\n    crf: 34\n    height: 720\n    name: 720p\n  - audio_bitrate: 96k\n    crf: 36\n    height: 360\n    name: 360p\n  - audio_bitrate: 160k\n    crf: null\n    height: null\n    name: audio\nupload_blockheight: 26537532\nuploaded_by: wiki:JMyles\nvenue: The Ryman\nbittorrent_infohash: 31b8497f9eafbb8e4b54a03b9e2ea209784e1eeb\nbittorrent_torrent_url: https://delivery-kid.cryptograss.live/torrent/31b8497f9eafbb8e4b54a03b9e2ea209784e1eeb.torrent\nbittorrent_trackers:\n- udp://tracker.opentrackr.org:1337/announce\n- udp://tracker.openbittorrent.com:6969/announce\n- udp://open.stealth.si:80/announce\n- udp://exodus.desync.com:6969/announce\nbittorrent_webseeds:\n- https://delivery-kid.cryptograss.live/webseed/Qmcjucfv92pWRKMYTdFQd219VHe6Gpkt7bQaHa5vzuYDYU/"
+  }
+ ],
+ "created": {
+  "4006": "2026-12-08T18:21:12Z",
+  "3862": "2026-12-01T20:08:59Z",
+  "3462": "2026-11-13T01:34:27Z",
+  "3419": "2026-11-11T16:42:29Z",
+  "2981": "2026-11-02T03:08:23Z",
+  "912": "2026-05-01T01:51:35Z",
+  "888": "2026-04-30T17:53:50Z",
+  "887": "2026-04-30T17:53:50Z",
+  "760": "2026-04-13T21:42:03Z",
+  "694": "2026-03-12T03:49:33Z",
+  "667": "2026-03-04T16:07:58Z",
+  "652": "2026-03-04T15:12:48Z"
+ }
+}

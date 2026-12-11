@@ -18,6 +18,7 @@ on:
       - 'hunter/**'
       - 'scripts/**'
       - 'delivery-kid/pinning-service/**'
+      - 'delivery-kid/frontend/**'
       - 'maybelle/scripts/**'
       - 'maybelle/blue-railroad-import/**'
       - '.github/workflows/tests.yml'
@@ -28,6 +29,7 @@ on:
       - 'hunter/**'
       - 'scripts/**'
       - 'delivery-kid/pinning-service/**'
+      - 'delivery-kid/frontend/**'
       - 'maybelle/scripts/**'
       - 'maybelle/blue-railroad-import/**'
       - '.github/workflows/tests.yml'
@@ -61,6 +63,23 @@ jobs:
         # The whole suite runs. The four permanently-red Coconut tests that
         # used to be excluded here went with the code they tested (#121).
         run: pytest -v
+
+  # delivery-kid's front end (delivery-kid/frontend): plain files Caddy serves, with no build step, so
+  # these tests are the only thing that runs its code before a person's browser does. They hold the
+  # catalog to real Release pages, and the page to the Caddy site and its Content-Security-Policy in
+  # delivery-kid/ansible/playbook.yml, which is why '**/ansible/**' above brings them round too.
+  delivery-kid-front-end:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Run tests
+        run: node --test delivery-kid/frontend/tests/*.test.mjs
 
   # The storage audit decides what the wiki tells us to delete, so being
   # wrong there costs records rather than a red build. Its tests arrived

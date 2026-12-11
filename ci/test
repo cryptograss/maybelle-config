@@ -21,6 +21,10 @@ echo '--- render_diff, its own tests'
 python -m pytest -q scripts/tests
 echo '--- recovery gate'
 npx --yes jiti@2 hunter/ansible/roles/recovery/test_recovery_gate.mjs
+echo '--- delivery-kid front end'
+# The feed at delivery-kid.cryptograss.live/: its catalog against real Release pages, its player's choice of
+# how to play a stream, its colours' contrast, and the page held to the Caddy site that serves it.
+node --test --test-reporter=dot delivery-kid/frontend/tests/*.test.mjs
 echo '--- the playbooks parse'
 # ansible splits a task's words when it loads the playbook, before anything runs: the first deploy of the
 # branches agent died there on an apostrophe (9 Nov), and nothing above would have seen it. Without the

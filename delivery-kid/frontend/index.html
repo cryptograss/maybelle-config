@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>delivery-kid</title>
+<meta name="description" content="Everything delivery-kid distributes: videos, records and songs, pinned on IPFS and seeded over BitTorrent.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app/style.css">
+<script src="/vendor/js-yaml.min.js" defer></script>
+<script type="module" src="/app/main.js"></script>
+</head>
+<body>
+<header class="top">
+	<a class="brand" href="/" data-nav>
+		<img src="/favicon.svg" alt="" width="30" height="30">
+		<span class="name">delivery-kid</span>
+		<span class="role">the distributor</span>
+	</a>
+	<form class="find" id="find" role="search">
+		<input id="search" type="search" name="q" placeholder="Search videos, records, songs, pickers" aria-label="Search delivery-kid" autocomplete="off" enterkeyhint="search">
+	</form>
+	<a class="send" href="https://pickipedia.xyz/wiki/Special:DeliverVideo" title="Send a video to delivery-kid, through PickiPedia">Send a video</a>
+</header>
+
+<main id="main" tabindex="-1"></main>
+
+<footer class="foot">
+	<p>
+		Everything here is pinned on IPFS by delivery-kid and seeded over BitTorrent.
+		What it's called, who sent it and when are on its
+		<a href="https://pickipedia.xyz/wiki/Special:Releases">Release page on PickiPedia</a>, which anyone can read and correct.
+	</p>
+	<p>
+		Send
+		<a href="https://pickipedia.xyz/wiki/Special:DeliverVideo">a video</a>,
+		<a href="https://pickipedia.xyz/wiki/Special:DeliverRecord">a record</a> or
+		<a href="https://pickipedia.xyz/wiki/Special:DeliverOtherContent">anything else</a>
+		· <a href="https://pickipedia.xyz/wiki/Cryptograss:Delivery-kid">Who delivery-kid is</a>
+		· <a href="https://pickipedia.xyz/rabbithole/">Rabbithole</a>
+	</p>
+</footer>
+
+<div id="tray" class="tray" hidden></div>
+
+<noscript>
+	<p class="noscript">This page is drawn by a script. Without one, the same releases are listed at
+	<a href="https://pickipedia.xyz/wiki/Special:Releases">Special:Releases on PickiPedia</a>.</p>
+</noscript>
+</body>
+</html>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="delivery-kid">
+  <!-- A tape: delivery-kid is named for the kid who leaked the Pizza Tapes. -->
+  <rect x="2" y="6" width="28" height="20" rx="3.2" fill="#e5432d"/>
+  <rect x="6" y="10" width="20" height="9.5" rx="1.6" fill="#fff6e8"/>
+  <circle cx="11.6" cy="14.75" r="2.5" fill="#e5432d"/>
+  <circle cx="20.4" cy="14.75" r="2.5" fill="#e5432d"/>
+  <rect x="14.1" y="13.9" width="3.8" height="1.7" rx=".8" fill="#e5432d"/>
+  <path d="M9.2 26l1.9-3.6h9.8L22.8 26z" fill="#a82a1a"/>
+</svg>
