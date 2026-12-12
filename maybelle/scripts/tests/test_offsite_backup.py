@@ -188,3 +188,24 @@ def test_the_log_trims_itself_in_place(maybelle):
     run()
     lines = log.read_text().splitlines()
     assert lines[0] == 'line 3000' and ' RESULT OK ' in lines[-1] and log.stat().st_ino == inode
+
+
+def test_a_dump_without_media_goes_with_its_rows_list_and_the_mirror(maybelle):
+    run, persist, _ = maybelle
+    aged(persist / 'magenta/backups/daily/magenta_memory_300.nomedia.dump', 1)
+    aged(persist / 'magenta/backups/daily/magenta_memory_300.media.csv', 1)
+    aged(persist / 'magenta/media/ab' / ('ab' * 32), 1)
+    code, result, calls = run()
+    assert code == 0 and result.startswith('OK 8 parts sent'), result
+    backup = the(calls, 'restic')[2]
+    for part in ('magenta/backups/daily/magenta_memory_300.nomedia.dump',
+                 'magenta/backups/daily/magenta_memory_300.media.csv', 'magenta/media'):
+        assert str(persist / part) in backup
+
+
+def test_a_dump_without_media_and_without_its_list_is_said(maybelle):
+    run, persist, _ = maybelle
+    aged(persist / 'magenta/backups/daily/magenta_memory_300.nomedia.dump', 1)
+    code, result, calls = run()
+    assert code == 1 and result.startswith('DEGRADED') and 'magenta_memory_300.media.csv' in result, result
+    assert 'no ' in result and 'magenta/media' in result

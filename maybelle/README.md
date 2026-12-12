@@ -63,10 +63,10 @@ Copies vault password to persistent volume, connects via mosh/tmux, creates syml
 ## Database Backup & Restore
 
 ### Automatic Backups
-Every two hours, at odd hours, `backup-postgres.sh` writes `/mnt/persist/magenta/backups/magenta_memory_<block height>.dump` (`pg_dump -Fc`), kept 12 hours. The 03:00 dump is copied to `backups/daily/`, kept 7 days, and at 04:00 `backup-to-nfs.sh` mirrors `daily/` to NearlyFreeSpeech (`rsync --delete`, so that copy is those 7 days too). At 05:00 `offsite-backup.sh` sends everything a cold start needs, this database's newest daily dump included, to a restic repository off maybelle: what it holds and how to restore from it are in the top-level README, under "The offsite backup".
+Every two hours, at odd hours, `backup-postgres.sh` writes `/mnt/persist/magenta/backups/magenta_memory_<block height>.nomedia.dump` (`pg_dump -Fc`, every table but the media table's rows) and its `.media.csv`, kept 12 hours, and adds any new media to the mirror at `/mnt/persist/magenta/media/`; when it can't, a whole `.dump` instead. A `.nomedia.dump` restores only with `restore-memory.py` (top-level README, "Restore from Backup"). The 03:00 dump is copied to `backups/daily/`, kept 7 days, and at 04:00 `backup-to-nfs.sh` mirrors `daily/` to NearlyFreeSpeech (`rsync --delete`, so that copy is those 7 days too). At 05:00 `offsite-backup.sh` sends everything a cold start needs, this database's newest daily dump included, to a restic repository off maybelle: what it holds and how to restore from it are in the top-level README, under "The offsite backup".
 
 ### Restore on Fresh Deploy
-Chapter 1 automatically restores from the latest backup in `/mnt/persist/magenta/backups/` if the database is empty.
+Chapter 1 automatically restores from the latest backup in `/mnt/persist/magenta/backups/` if the database is empty; a `.nomedia.dump` through `restore-memory.py`, with its `.media.csv` and the media mirror.
 
 ### Migration from Hunter
 ```bash

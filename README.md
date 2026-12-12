@@ -88,10 +88,16 @@ This separation means a compromised Jenkins cannot directly push to production -
 Memory Lane database backups run automatically:
 
 ### Local Backups
-- **Every two hours**, at odd hours (01:00, 03:00 … 23:00), named by Ethereum block height: `magenta_memory_<height>.dump` (`pg_dump -Fc`)
+- **Every two hours**, at odd hours (01:00, 03:00 … 23:00), named by Ethereum block height (`pg_dump -Fc`)
 - **Location**: `/mnt/persist/magenta/backups/`
 - **Retention**: 12 hours
-- **Script**: `/mnt/persist/magenta/backup-postgres.sh`
+- **Script**: `/mnt/persist/magenta/backup-postgres.sh` (from `maybelle/scripts/backup-postgres.sh`)
+
+Each run makes one of two kinds:
+- **`magenta_memory_<height>.nomedia.dump` with `magenta_memory_<height>.media.csv`**: the usual kind, from 12 Dec 2026. The dump holds every table but the media table's rows. Those are in the `.media.csv` (every column but the bytes) and in the **media mirror**, `/mnt/persist/magenta/media/`: each row's bytes once, as a file named by its sha256, `media/<first two>/<sha256>`, written by `media-mirror.py` and checked against its name. The media table is every picture, memo, clip and reading aloud, so this keeps the same bytes from going into every dump (Justin, #ramp, 11 Dec 2026). **Restore it with `restore-memory.py`, never with `pg_restore` alone**: `pg_restore` would leave the media table empty.
+- **`magenta_memory_<height>.dump`**: whole, as before. Made instead when the mirror can't be completed (the log says why), and restored with `pg_restore`.
+
+A blob leaves the mirror when no kept `.media.csv` names it any more, so something taken back (deleted from a Mood) lasts in the mirror exactly as long as the oldest dump that held it. `media-mirror.py verify` reads every blob back against its name.
 
 ### Daily Backups
 - **Schedule**: the 03:00 dump is copied
@@ -111,7 +117,7 @@ The live database and every local copy are on the same volume (`/mnt/persist`), 
 
 `maybelle/scripts/offsite-backup.sh`, daily at 05:00 UTC from root's cron on maybelle, sends one [restic](https://restic.net) snapshot holding:
 
-- the newest daily dump of the magenta database
+- the newest daily dump of the magenta database, and with a `.nomedia.dump` its `.media.csv` and the media mirror (`/mnt/persist/magenta/media`)
 - the newest dump of PickiPedia's database
 - all of PickiPedia's uploaded files (mirrored first to `/mnt/persist/pickipedia/files/`)
 - a dump of GlitchTip's database
@@ -143,7 +149,7 @@ Everything comes back under `/restore` at the path it had on maybelle, for examp
 If delivery-kid's server is gone but the Storage Box is not, mount the box anywhere (CIFS; `storage_box_host`, `storage_box_user` in `delivery-kid/ansible/inventory.yml`, the password in the vault) and use the local path: `restic -r <mount>/offsite/restic ...`.
 
 Then:
-- **magenta database**: put the dump in `/mnt/persist/magenta/backups/` and run chapter 1; ansible offers it when it finds the database empty (see below).
+- **magenta database**: put the dump in `/mnt/persist/magenta/backups/` and run chapter 1; ansible offers it when it finds the database empty (see below). A `.nomedia.dump` needs its `.media.csv` beside it and the mirror back at `/mnt/persist/magenta/media/`: restore all three paths, `--include /mnt/persist/magenta`.
 - **PickiPedia database and files**: `maybelle/scripts/import-pickipedia.sh` loads a dump; the files go back to `/var/www/pickipedia/images/` on the wiki's server.
 - **githouse**: the repositories go back to `/mnt/persist/githouse/git/` before maybelle's playbook runs; without them a new githouse takes its branches from GitHub.
 
@@ -166,9 +172,21 @@ The `cron-health` Jenkins job (every 5 minutes) checks that the newest dump is u
 On maybelle rebuild, ansible will:
 1. Check if database is empty
 2. List available backups (sorted by size)
-3. Prompt for which backup to restore
+3. Prompt for which backup to restore (a `.nomedia.dump` is restored with `restore-memory.py`, below)
 
-To manually restore:
+To manually restore, into an empty database (a fresh one, or one memory-lane's migrations have just made, with no messages yet):
+
+**A `.nomedia.dump`** (the usual kind). Its `.media.csv` must be beside it, and the mirror at `/mnt/persist/magenta/media/`:
+```bash
+# On maybelle as root:
+python3 /usr/local/bin/restore-memory.py --dump /mnt/persist/magenta/backups/magenta_memory_<height>.nomedia.dump
+#   --rows <file>   if the .media.csv isn't beside the dump;  --media <dir>   if the mirror isn't at its usual place
+```
+It reads every blob the list names against its name before it writes anything, so a missing or damaged one stops it at the start. Then it loads the schema (when there is none), the data with triggers off, and the media rows with their bytes, and checks every foreign key in the database. It ends `done: <n> messages, <n> media rows, every blob checked, every foreign key whole`, or with `STOPPED:` and the reason. A picture taken back between the dump and its list is left out, and what depended on it goes as memory-lane would have sent it (said in the output).
+
+`restore-memory.py` is in `maybelle/scripts/` too, for a machine that isn't maybelle: it needs Python 3, `docker`, and the Postgres container's name (`--container`, default `magenta-postgres`).
+
+**A whole `.dump`**:
 ```bash
 docker exec magenta-postgres pg_restore -U magent -d magenta_memory --no-owner --no-privileges /backups/[backup-file].dump
 ```

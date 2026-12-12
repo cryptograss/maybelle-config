@@ -5,7 +5,8 @@
 # still read when the wiki is the thing being restored.)
 #
 # Daily, from root's cron on maybelle. One snapshot holds:
-#   - the newest daily dump of the magenta database (backup-postgres.sh makes it at 03:00)
+#   - the newest daily dump of the magenta database (backup-postgres.sh makes it at 03:00), and when it is a
+#     .nomedia.dump, its .media.csv and the media mirror that hold the media table (restore-memory.py)
 #   - the newest dump of PickiPedia's database (backup-pickipedia.sh, 03:30)
 #   - PickiPedia's uploaded files, all of them, mirrored here from the wiki's server first
 #   - a dump of GlitchTip's database, made here
@@ -42,6 +43,8 @@ WIKI_FILES="${OFFSITE_WIKI_FILES:-/var/www/pickipedia/images}"
 WIKI_KEY="${OFFSITE_WIKI_KEY:-/root/.ssh/id_ed25519_hunter}"
 FRESH_HOURS="${OFFSITE_FRESH_HOURS:-26}"    # the dumps are daily
 VCS_FRESH_HOURS="${OFFSITE_VCS_FRESH_HOURS:-3}"   # hunter's work is pulled hourly
+
+MEDIA="${OFFSITE_MEDIA:-$PERSIST/magenta/media}"   # the memory database's media, a file a row (media-mirror.py)
 
 STAGE="$PERSIST/offsite-staging"
 FILES_MIRROR="$PERSIST/pickipedia/files"
@@ -96,7 +99,28 @@ mkdir -p "$STAGE" "$FILES_MIRROR"
 
 # --- gather ---
 
+before=${#PATHS[@]}
 newest "magenta database" "$PERSIST/magenta/backups/daily" 'magenta_memory_*.dump'
+# A dump without the media table's data (backup-postgres.sh, from 12 Dec 2026) restores only with the rows
+# list made with it and the media mirror: both go with it, or the run says what's missing.
+if [ "${#PATHS[@]}" -gt "$before" ]; then
+    dump="${PATHS[$((${#PATHS[@]} - 1))]}"
+    case "$dump" in
+        *.nomedia.dump)
+            rows="${dump%.nomedia.dump}.media.csv"
+            if [ -f "$rows" ]; then
+                PATHS+=("$rows")
+            else
+                problem "magenta database: $(basename "$dump") has no $(basename "$rows") beside it, and can't restore without"
+            fi
+            [ -d "$MEDIA" ] || problem "magenta media: no $MEDIA, which $(basename "$dump") needs"
+            ;;
+    esac
+fi
+if [ -d "$MEDIA" ]; then
+    PATHS+=("$MEDIA")
+    log "magenta media: $(find "$MEDIA" -type f | wc -l) files"
+fi
 newest "PickiPedia database" "$PERSIST/pickipedia/backups" 'pickipedia_*.sql.gz'
 
 # PickiPedia's uploads, whole. A mirror (--delete): the history is restic's. MediaWiki rebuilds thumb/.
