@@ -458,6 +458,13 @@
           # empty, the walk edits nothing, and its question waits in walked.json (Justin, #connectome, 20 Nov 2026).
           CONNECTOME_WALK_BOT_USER: "{{ connectome_walk_bot_user | default('') }}"
           CONNECTOME_WALK_BOT_PASSWORD: "{{ connectome_walk_bot_password | default('') }}"
+          # Harvest-bot's login for PickiPedia (pickipedia tools/album_art.py, run by pickipedia-build): a bot
+          # password with "Upload new files" beside the editing grants. With it the album-art dumb puts a record's
+          # cover on the wiki and the |art= line in its box, by itself (Justin, #ramp, 12 Dec 2026, 02:30Z: "we
+          # want an Artificial Dumb to do that ... it's gonna just download it and plop it"). Not in the vault:
+          # both are empty, and the dumb lists what wants art and fetches nothing.
+          HARVEST_BOT_USER: "{{ harvest_bot_user | default('') }}"
+          HARVEST_BOT_PASSWORD: "{{ harvest_bot_password | default('') }}"
           DELIVERY_KID_API_KEY: "{{ delivery_kid_api_key }}"
           # report-alarm.sh posts a red or green check to #ops with this; it can do nothing else.
           MOOD_ALARM_KEY: "{{ memory_lane_alarm_key | default('') }}"
