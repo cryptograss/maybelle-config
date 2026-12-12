@@ -27,7 +27,7 @@ config and hooks are never opened, and nothing is written into it.
 maybelle rsyncs <out> (maybelle.yml: hunter VCS backup). Each run replaces <out> whole, so a branch
 pushed since drops out of it.
 
-    vcs-unpushed.py [--base-dir /opt/magenta] [--out /opt/magenta/vcs-backup]
+    vcs-unpushed.py [--base-dir /opt/magenta] [--out /opt/magenta/vcs/backup]
 """
 
 import argparse
@@ -317,14 +317,27 @@ def keep(repo, dest, inside, scratch):
     return summary or None
 
 
+def own_top(base, path):
+    """The directory directly under base that holds path, or None if path isn't under base."""
+    base = Path(base).resolve()
+    try:
+        return base / Path(path).resolve().relative_to(base).parts[0]
+    except (ValueError, IndexError):
+        return None
+
+
 def run(base, out):
     part = out.with_name(out.name + '.part')
     if part.exists():
         shutil.rmtree(part)
     part.mkdir(parents=True)
     found = {}
+    # Its own directory under the base, by where it is, never by its name: once the backup sat in a
+    # directory of its own (/opt/magenta/vcs/backup), its name ("backup") matched any container so named,
+    # whose work was then passed over without a word (re, docs-tests-qa, 5 Dec).
+    ours = {top.resolve() for top in (own_top(base, out), own_top(base, part)) if top is not None}
     for container, home_name, home, root, inside in homes(base):
-        if home.resolve() == out.resolve() or container in (out.name, part.name):
+        if home.resolve() == out.resolve() or (base / container).resolve() in ours:
             continue
         for repo in checkouts(root):
             rel = repo.relative_to(home)
@@ -349,7 +362,7 @@ def run(base, out):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--base-dir', default='/opt/magenta')
-    parser.add_argument('--out', default='/opt/magenta/vcs-backup')
+    parser.add_argument('--out', default='/opt/magenta/vcs/backup')
     args = parser.parse_args(argv)
     found = run(Path(args.base_dir), Path(args.out))
     print(json.dumps({'checkouts_with_unpushed_work': len(found)}))
