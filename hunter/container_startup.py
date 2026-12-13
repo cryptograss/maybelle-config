@@ -690,6 +690,12 @@ def write_runner_key():
 
 POLLER_ENV = Path('/home/magent/.config/magenta/poller.env')
 
+# Where every poller reaches memory-lane: maybelle over the private network, by address, the way
+# the memory MCP server already is (MCP_MEMORY_URL). No public name in the way: when
+# cryptograss.live lapsed on 13 Dec 2026 and went to a registrar's parking page, every poller
+# failed on it and the agents went silent though hunter and maybelle were both fine.
+MEMORY_LANE_URL = os.environ.get('MEMORY_LANE_URL', 'http://10.0.0.2:3000').strip()
+
 
 def write_poller_env(path=POLLER_ENV):
     """What magent's poller, and the Claude Code turns it wakes, get in their
@@ -770,7 +776,7 @@ def poller_command(args, signed_in):
     """The shell line that starts magent's poller, as magent. (Plain words
     only: run_command wraps it in single quotes for su.)"""
     env = 'set -a; . ~/.config/magenta/poller.env; set +a; ' if signed_in else ''
-    return f"{env}nohup /usr/bin/python3 /opt/mood-poller/mood_poller.py {args} >> /tmp/mood-poller.log 2>&1 &"
+    return f"{env}nohup /usr/bin/python3 /opt/mood-poller/mood_poller.py {args} --base {MEMORY_LANE_URL} >> /tmp/mood-poller.log 2>&1 &"
 
 
 def start_mood_poller():
@@ -1109,7 +1115,7 @@ def start_agent_poller(agent):
         return
     # (Plain words only: run_command wraps this in single quotes for su.)
     run_command(f"set -a; . ~/.config/magenta/agent.env; set +a; "
-                f"nohup /usr/bin/python3 {script} {args} >> /tmp/mood-poller-{name}.log 2>&1 &", user=name)
+                f"nohup /usr/bin/python3 {script} {args} --base {MEMORY_LANE_URL} >> /tmp/mood-poller-{name}.log 2>&1 &", user=name)
     logger.info(f"✓ Agent {name}'s poller started (log: /tmp/mood-poller-{name}.log)")
 
 

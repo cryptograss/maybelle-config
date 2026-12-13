@@ -70,6 +70,18 @@
     # Note: maybelle-config repo is managed by the chapter scripts on the persistent volume
     # No need to clone it here - we're already running from it
 
+    # The names maybelle reaches its neighbours by, pinned to their addresses. cryptograss.live
+    # lapsed on 13 Dec 2026 and went to a registrar's parking page; deploys, backups and the
+    # hunter disk check all SSH by these names, and their known_hosts entries are under them.
+    # Pinned here they keep working whatever public DNS says, until they're renamed.
+    - name: Pin hunter and delivery-kid in /etc/hosts
+      ansible.builtin.blockinfile:
+        path: /etc/hosts
+        marker: "# {mark} maybelle-config: neighbours by address"
+        block: |
+          10.0.0.3 hunter.cryptograss.live
+          46.62.220.103 delivery-kid.cryptograss.live
+
     # Grow the filesystem to fill the Hetzner volume. Resizing the volume in Hetzner's
     # console grows the block device only; this makes the extra space usable, online, at
     # the next deploy, so nobody runs resize2fs by hand. A no-op when it already fills it.
@@ -439,6 +451,8 @@
         etc_hosts:
           # Use Hetzner private network for faster/reliable inter-VPS communication
           pickipedia.xyz: "10.0.0.4"
+          # cryptograss.live lapsed (13 Dec 2026): hunter by its private address.
+          hunter.cryptograss.live: "10.0.0.3"
         env_file: "{{ jenkins_home }}/.env"
         env:
           # The image's JAVA_OPTS, and local checkouts allowed: the git plugin refuses file:// since SECURITY-2478,
@@ -1221,7 +1235,7 @@
           POSTGRES_DB=magenta_memory
           POSTGRES_USER=magent
           POSTGRES_PASSWORD={{ memory_lane_postgres_password }}
-          DJANGO_ALLOWED_HOSTS=memory-lane.maybelle.cryptograss.live,magenta.cryptograss.live,localhost,10.0.0.2
+          DJANGO_ALLOWED_HOSTS=magenta.pickipedia.xyz,memory-lane.maybelle.cryptograss.live,magenta.cryptograss.live,localhost,10.0.0.2
           DJANGO_DEBUG=False
           INGEST_API_KEY={{ ingest_api_key }}
           SCRUBBER_URL=http://scrubber:8001
