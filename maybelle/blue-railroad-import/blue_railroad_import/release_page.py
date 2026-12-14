@@ -488,7 +488,7 @@ def materialize_record_tracks(
 
     Args:
         wiki: WikiClientProtocol instance.
-        delivery_kid_url: e.g. "https://delivery-kid.cryptograss.live"
+        delivery_kid_url: e.g. "https://delivery-kid.pickipedia.xyz"
         album_cid: if given, process only this album (Release:<cid>).
             Else, walk all pages in the Release namespace.
 

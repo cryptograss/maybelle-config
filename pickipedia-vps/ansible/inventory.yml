@@ -116,5 +116,5 @@ all:
     mediawiki_root: /var/www/pickipedia
 
     # Backup sources (on maybelle)
-    backup_host: maybelle.cryptograss.live
+    backup_host: maybelle.pickipedia.xyz
     backup_path: /mnt/persist/pickipedia/backups

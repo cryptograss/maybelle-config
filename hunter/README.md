@@ -45,7 +45,7 @@ it; its tests run in CI.
 ### Previews
 
 Each Mood directory has ten preview ports in workbench, kept in its
-`.previews` file, served at `<slug><N>.hunter.cryptograss.live` through
+`.previews` file, served at `<slug><N>.hunter.pickipedia.xyz` through
 Caddy (roles/mood-previews; `mood-previews.py`, installed as
 `hunter-mood-previews` on a one-minute timer). Certificates are
 issued on demand, only for listed hostnames.
@@ -74,7 +74,7 @@ by a dev server in workbench, which every deploy kills: inventory
 1. An SSH tunnel to maybelle's postgres (the database has never run on
    hunter):
    ```bash
-   ssh -L 172.17.0.1:15432:10.0.0.2:5432 root@maybelle.cryptograss.live
+   ssh -L 172.17.0.1:15432:10.0.0.2:5432 root@maybelle.pickipedia.xyz
    ```
    Note: Bind to `172.17.0.1` (Docker bridge IP) so containers can reach it
    via `host.docker.internal`.
@@ -106,7 +106,7 @@ open http://localhost:8080  # code-server
 ```
 
 **MCP server:** the dev container connects to the public MCP endpoint at
-`https://mcp.maybelle.cryptograss.live` by default. No tunnel needed.
+`https://mcp.maybelle.pickipedia.xyz` by default. No tunnel needed.
 
 **Troubleshooting:**
 
@@ -118,7 +118,7 @@ tunnel is bound to `172.17.0.1`, not `127.0.0.1` or `0.0.0.0`.
 is empty. Pass it explicitly (see the start command above).
 
 *MCP "connection already closed":* check that
-`https://mcp.maybelle.cryptograss.live` is reachable. Run `/mcp` in Claude
+`https://mcp.maybelle.pickipedia.xyz` is reachable. Run `/mcp` in Claude
 Code to reconnect.
 
 ### Hunter VPS
@@ -139,4 +139,4 @@ lives on maybelle.
 
 Run `multi-log-viewer.sh` from a machine with root ssh to hunter: a tmux
 layout with one pane per running container plus Caddy. For one container:
-`ssh root@hunter.cryptograss.live "docker logs -f <name>"`.
+`ssh root@hunter.pickipedia.xyz "docker logs -f <name>"`.

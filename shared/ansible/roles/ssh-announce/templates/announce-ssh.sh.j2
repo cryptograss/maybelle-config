@@ -10,4 +10,4 @@ BODY=$(printf '{"server": "%s", "who": "%s", "into": "%s", "how": "%s", "as": "%
   "{{ ssh_announce_server }}" "$1" "$2" "$3" "$4" "$5")
 curl -s -m 5 -o /dev/null -X POST \
   -H "Authorization: Bearer $(cat "$KEY_FILE")" -H 'Content-Type: application/json' \
-  --data "$BODY" https://magenta.cryptograss.live/api/access/ssh/ || true
+  --data "$BODY" https://magenta.pickipedia.xyz/api/access/ssh/ || true

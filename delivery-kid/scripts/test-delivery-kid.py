@@ -2,7 +2,7 @@
 """
 Delivery Kid Uptime Monitor
 
-Tests all public endpoints on delivery-kid.cryptograss.live.
+Tests all public endpoints on delivery-kid.pickipedia.xyz.
 Designed to run on Jenkins as a periodic health check.
 
 Exit codes:
@@ -25,8 +25,8 @@ from urllib.request import urlopen, Request
 from urllib.error import URLError, HTTPError
 
 
-BASE_URL = "https://delivery-kid.cryptograss.live"
-IPFS_GATEWAY = "https://ipfs.delivery-kid.cryptograss.live"
+BASE_URL = "https://delivery-kid.pickipedia.xyz"
+IPFS_GATEWAY = "https://ipfs.delivery-kid.pickipedia.xyz"
 
 # Known good CID for testing IPFS gateway (hello world)
 TEST_CID = "QmT78zSuBmuS4z925WZfrqQ1qHaJ56DQaTfyMUF7F8ff5o"

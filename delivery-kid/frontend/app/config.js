@@ -11,7 +11,7 @@
 export const WIKI = 'https://pickipedia.xyz';
 
 /** delivery-kid's IPFS gateway: the streams, the files, the posters. */
-export const GATEWAY = 'https://ipfs.delivery-kid.cryptograss.live';
+export const GATEWAY = 'https://ipfs.delivery-kid.pickipedia.xyz';
 
 /** Rabbithole, on the wiki's origin. */
 export const RABBITHOLE = WIKI + '/rabbithole/';

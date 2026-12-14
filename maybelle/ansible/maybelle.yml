@@ -11,7 +11,10 @@
     docker_users:
       - jenkins
     node_version: "23.6.1"
-    domain_name: "maybelle.cryptograss.live"
+    domain_name: "maybelle.pickipedia.xyz"
+    # The name maybelle had until cryptograss.live lapsed (13 Dec 2026). Its sites still answer to it, so
+    # links in the record and on the wiki keep working if the domain comes back (Justin, #ops, 14 Dec 2026).
+    legacy_domain_name: "maybelle.cryptograss.live"
     github_repo_url: "https://github.com/cryptograss/justinholmes.com" # TODO: make this dynamic?  Certainly it will change with the repo rename.
     jenkins_home: "/var/jenkins_home"
     caddy_config_type: "maybelle"  # Use maybelle-specific Caddyfile template
@@ -23,12 +26,12 @@
     # Storage Box, reached through delivery-kid, which mounts it (Justin, #backups, 13 Nov 2026): off
     # maybelle, not off Hetzner. A store outside Hetzner is a new offsite_repo, an empty offsite_box,
     # and that store's keys from the vault in /etc/offsite-backup.env.
-    offsite_box: "root@delivery-kid.cryptograss.live:/mnt/storage-box"
-    offsite_repo: "sftp:root@delivery-kid.cryptograss.live:/mnt/storage-box/offsite/restic"
+    offsite_box: "root@delivery-kid.pickipedia.xyz:/mnt/storage-box"
+    offsite_repo: "sftp:root@delivery-kid.pickipedia.xyz:/mnt/storage-box/offsite/restic"
     githouse_bind: "10.0.0.2"
     githouse_port: 2222
     # On maybelle's public address too, so people push from their own machines without a jump host (Justin,
-    # #ramp, 11 Nov): ssh://git@maybelle.cryptograss.live:2222/<repo>.git. The role says what that exposes.
+    # #ramp, 11 Nov): ssh://git@maybelle.pickipedia.xyz:2222/<repo>.git. The role says what that exposes.
     githouse_public: true
     githouse_repos: "{{ lookup('file', playbook_dir + '/../../shared/githouse/repos.txt').splitlines() | select('match', '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') | list }}"
     # Who may push, and as whom: each hunter container (hunter/ansible/inventory.yml
@@ -72,15 +75,15 @@
 
     # The names maybelle reaches its neighbours by, pinned to their addresses. cryptograss.live
     # lapsed on 13 Dec 2026 and went to a registrar's parking page; deploys, backups and the
-    # hunter disk check all SSH by these names, and their known_hosts entries are under them.
-    # Pinned here they keep working whatever public DNS says, until they're renamed.
+    # hunter disk check SSH by these names. They're under pickipedia.xyz now (Justin, #ops,
+    # 14 Dec 2026); the old ones stay pinned for whatever still uses them.
     - name: Pin hunter and delivery-kid in /etc/hosts
       ansible.builtin.blockinfile:
         path: /etc/hosts
         marker: "# {mark} maybelle-config: neighbours by address"
         block: |
-          10.0.0.3 hunter.cryptograss.live
-          46.62.220.103 delivery-kid.cryptograss.live
+          10.0.0.3 hunter.pickipedia.xyz hunter.cryptograss.live
+          46.62.220.103 delivery-kid.pickipedia.xyz delivery-kid.cryptograss.live
 
     # Grow the filesystem to fill the Hetzner volume. Resizing the volume in Hetzner's
     # console grows the block device only; this makes the extra space usable, online, at
@@ -451,7 +454,8 @@
         etc_hosts:
           # Use Hetzner private network for faster/reliable inter-VPS communication
           pickipedia.xyz: "10.0.0.4"
-          # cryptograss.live lapsed (13 Dec 2026): hunter by its private address.
+          # cryptograss.live lapsed (13 Dec 2026): hunter by its private address, by both names.
+          hunter.pickipedia.xyz: "10.0.0.3"
           hunter.cryptograss.live: "10.0.0.3"
         env_file: "{{ jenkins_home }}/.env"
         env:
@@ -646,13 +650,13 @@
         name: caddy
 
     # The dashboard itself: GoAccess over Caddy's access log of magenta, at
-    # magenta.cryptograss.live/stats/. After Caddy: its files are the caddy user's.
+    # magenta.pickipedia.xyz/stats/. After Caddy: its files are the caddy user's.
     - name: GoAccess traffic dashboard for magenta
       include_role:
         name: goaccess
       vars:
         goaccess_site: magenta
-        goaccess_public_host: magenta.cryptograss.live
+        goaccess_public_host: magenta.pickipedia.xyz
 
     - name: Create .ssh directory for root
       file:
@@ -726,7 +730,7 @@
       copy:
         dest: "/root/.ssh/config"
         content: |
-          Host hunter.cryptograss.live
+          Host hunter.pickipedia.xyz hunter.cryptograss.live
             IdentityFile ~/.ssh/id_ed25519_hunter
             User root
 
@@ -738,7 +742,7 @@
           # Needed by the host cron `run-delivery-kid-audit.sh`, which calls
           # audit-storage.py — that script SSHes to delivery-kid to list IPFS
           # pins, seeding dirs, and staging drafts.
-          Host delivery-kid.cryptograss.live
+          Host delivery-kid.pickipedia.xyz delivery-kid.cryptograss.live
             IdentityFile ~/.ssh/id_ed25519_hunter
             User root
         mode: '0600'
@@ -747,11 +751,11 @@
 
     - name: Add hunter to known_hosts
       ansible.builtin.shell:
-        cmd: "ssh-keyscan -H hunter.cryptograss.live >> /root/.ssh/known_hosts"
+        cmd: "ssh-keyscan -H hunter.pickipedia.xyz >> /root/.ssh/known_hosts"
 
     - name: Add delivery-kid to root known_hosts
       ansible.builtin.shell:
-        cmd: "ssh-keyscan -H delivery-kid.cryptograss.live >> /root/.ssh/known_hosts"
+        cmd: "ssh-keyscan -H delivery-kid.pickipedia.xyz >> /root/.ssh/known_hosts"
       changed_when: false
 
     - name: Ensure that known_hosts is present
@@ -772,7 +776,7 @@
 
     - name: Add hunter to jenkins user known_hosts
       ansible.builtin.shell:
-        cmd: "ssh-keyscan -H hunter.cryptograss.live >> /var/jenkins_home/.ssh/known_hosts"
+        cmd: "ssh-keyscan -H hunter.pickipedia.xyz >> /var/jenkins_home/.ssh/known_hosts"
 
     - name: Fix ownership of jenkins known_hosts
       file:
@@ -916,7 +920,7 @@
           set -euo pipefail
           DIR=/mnt/persist/hunter-vcs
           mkdir -p "$DIR/latest" "$DIR/daily"
-          rsync -a --delete root@hunter.cryptograss.live:/opt/magenta/vcs/backup/ "$DIR/latest/"
+          rsync -a --delete root@hunter.pickipedia.xyz:/opt/magenta/vcs/backup/ "$DIR/latest/"
           today="$DIR/daily/$(date -u +%F)"
           [ -e "$today" ] || cp -al "$DIR/latest" "$today"
           find "$DIR/daily" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
@@ -931,14 +935,14 @@
       include_role:
         name: githouse
 
-    # Its repositories to read in a browser, read-only, at code.maybelle.cryptograss.live (the *.maybelle
+    # Its repositories to read in a browser, read-only, at code.maybelle.pickipedia.xyz (the *.maybelle
     # name resolves already). Justin, #ramp, 11 Nov: "cgit with Pygments, go ahead and build it".
     - name: cgit, githouse's repositories in a browser
       include_role:
         name: cgit
       vars:
         cgit_port: 8890
-        cgit_githouse_host: maybelle.cryptograss.live
+        cgit_githouse_host: maybelle.pickipedia.xyz
         # The branch each opens on: the one it deploys from (memory-lane's merge_orders.DEPLOYS_FROM).
         cgit_deploys_from: {magenta: main, maybelle-config: production, pickipedia: production, arthel: production,
                             rabbithole: main, pickipedia-mcp: master}
@@ -1009,7 +1013,7 @@
           SCRIPT="/mnt/persist/maybelle-config/maybelle/scripts/post-audit-to-wiki.py"
           VENV_PYTHON="/opt/delivery-kid-audit/bin/python"
           STATE_DIR="/var/lib/delivery-kid-audit"
-          REMOTE_HOST="delivery-kid.cryptograss.live"
+          REMOTE_HOST="delivery-kid.pickipedia.xyz"
           REMOTE_PATH="/var/lib/delivery-kid-audit/audit-latest.json"
 
           {
@@ -1235,7 +1239,7 @@
           POSTGRES_DB=magenta_memory
           POSTGRES_USER=magent
           POSTGRES_PASSWORD={{ memory_lane_postgres_password }}
-          DJANGO_ALLOWED_HOSTS=magenta.pickipedia.xyz,memory-lane.maybelle.cryptograss.live,magenta.cryptograss.live,localhost,10.0.0.2
+          DJANGO_ALLOWED_HOSTS=magenta.pickipedia.xyz,memory-lane.maybelle.pickipedia.xyz,magenta.cryptograss.live,memory-lane.maybelle.cryptograss.live,localhost,10.0.0.2
           DJANGO_DEBUG=False
           INGEST_API_KEY={{ ingest_api_key }}
           SCRUBBER_URL=http://scrubber:8001
@@ -1324,13 +1328,13 @@
           {% if memory_lane_github_webhook_secret is defined %}
           # A Mood's to-do list ticks a merged pull request at once (memory-lane
           # services/todo.py): GitHub's webhook (pull requests) to
-          # https://magenta.cryptograss.live/api/github/hook/, signed with this.
+          # https://magenta.pickipedia.xyz/api/github/hook/, signed with this.
           # Unset: lists tick on their own, minutes later.
           GITHUB_WEBHOOK_SECRET={{ memory_lane_github_webhook_secret }}
           {% endif %}
           {% if memory_lane_wiki_hook_secret is defined %}
           # PickiPedia pushes each save, move and upload to
-          # https://magenta.cryptograss.live/api/wiki/hook/ (memory-lane
+          # https://magenta.pickipedia.xyz/api/wiki/hook/ (memory-lane
           # services/wiki_hooks.py), signed with this: the same value is the
           # wiki's $wgPickiPediaContentMagentaHookSecret (LocalSettings.local.php
           # on the wiki host). Make it with `openssl rand -hex 32`. Unset: the
@@ -1341,7 +1345,7 @@
           # "→ PickiPedia" under a picture sent into a Mood (memory-lane
           # services/wiki_upload.py): a second OAuth 2 consumer, "magenta
           # uploads", that uploads as the picture's sharer, once, with their
-          # yes. Callback https://magenta.cryptograss.live/moods/auth/wiki/upload;
+          # yes. Callback https://magenta.pickipedia.xyz/moods/auth/wiki/upload;
           # grants: upload new files, create/edit/move pages, edit existing
           # pages. Unset: pictures stay in magenta, with no button.
           PICKIPEDIA_UPLOAD_CLIENT_ID={{ pickipedia_upload_oauth_client_id }}
@@ -1351,7 +1355,7 @@
           # "Who's in it?" on a photo in a Mood (memory-lane services/faces.py):
           # the faces service on hunter (hunter/ansible/roles/faces), with the
           # same key it was deployed with. Unset: no button, nothing sent.
-          FACES_URL=https://faces.hunter.cryptograss.live
+          FACES_URL=https://faces.hunter.pickipedia.xyz
           FACES_KEY={{ faces_api_key }}
           {% endif %}
           {% if delivery_kid_upload_key is defined %}
@@ -1362,7 +1366,7 @@
           # tokens and nothing else (no finalize, no X-API-Key). Make it with
           # `openssl rand -hex 32`. Unset: videos can't be sent to delivery-kid.
           DELIVERY_KID_UPLOAD_KEY={{ delivery_kid_upload_key }}
-          DELIVERY_KID_URL=https://delivery-kid.cryptograss.live
+          DELIVERY_KID_URL=https://delivery-kid.pickipedia.xyz
           {% endif %}
         mode: '0600'
       register: memory_lane_env
@@ -2098,7 +2102,7 @@
               tail -n 2000 "$LOG" > "$LOG.tmp" && cat "$LOG.tmp" > "$LOG"
               rm -f "$LOG.tmp"
           fi
-          if RAW=$(ssh -o BatchMode=yes -o ConnectTimeout=10 root@hunter.cryptograss.live 'df -Ph /' 2>&1) \
+          if RAW=$(ssh -o BatchMode=yes -o ConnectTimeout=10 root@hunter.pickipedia.xyz 'df -Ph /' 2>&1) \
               && LINE=$(printf '%s\n' "$RAW" | awk 'NR==2 {gsub("%","",$5); printf "pct=%s used=%s avail=%s size=%s", $5, $3, $4, $2}') \
               && [ -n "$LINE" ]; then
               echo "$NOW OK $LINE" >> "$LOG"
@@ -2182,7 +2186,7 @@
                 DATABASE_URL: postgres://glitchtip:{{ glitchtip_postgres_password }}@postgres:5432/glitchtip
                 REDIS_URL: redis://redis:6379/0
                 SECRET_KEY: {{ glitchtip_secret_key }}
-                GLITCHTIP_DOMAIN: https://glitchtip.maybelle.cryptograss.live
+                GLITCHTIP_DOMAIN: https://glitchtip.maybelle.pickipedia.xyz
                 DEFAULT_FROM_EMAIL: glitchtip@cryptograss.live
                 EMAIL_URL: "consolemail://"
                 ENABLE_OPEN_USER_REGISTRATION: "True"
@@ -2204,7 +2208,7 @@
                 DATABASE_URL: postgres://glitchtip:{{ glitchtip_postgres_password }}@postgres:5432/glitchtip
                 REDIS_URL: redis://redis:6379/0
                 SECRET_KEY: {{ glitchtip_secret_key }}
-                GLITCHTIP_DOMAIN: https://glitchtip.maybelle.cryptograss.live
+                GLITCHTIP_DOMAIN: https://glitchtip.maybelle.pickipedia.xyz
                 GLITCHTIP_MAX_EVENT_LIFE_DAYS: "14"
               networks:
                 - glitchtip-net

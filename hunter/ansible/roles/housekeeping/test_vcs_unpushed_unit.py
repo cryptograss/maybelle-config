@@ -74,10 +74,10 @@ def test_of_roots_powers_it_keeps_only_reading():
 
 def test_maybelle_pulls_from_where_it_writes():
     playbook = (REPO / 'maybelle' / 'ansible' / 'maybelle.yml').read_text()
-    pulls = [line for line in playbook.splitlines() if 'rsync' in line and 'hunter.cryptograss.live:' in line
+    pulls = [line for line in playbook.splitlines() if 'rsync' in line and 'hunter.pickipedia.xyz:' in line
              and 'vcs' in line]
     assert len(pulls) == 1
-    source = pulls[0].split('hunter.cryptograss.live:')[1].split()[0]
+    source = pulls[0].split('hunter.pickipedia.xyz:')[1].split()[0]
     assert source == f'{argument("--out")}/'
 
 

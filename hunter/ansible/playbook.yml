@@ -179,7 +179,7 @@
           HUNTER DEPLOYMENT COMPLETE
           ============================================
           PostgreSQL: maybelle (10.0.0.2)
-          Memory Lane: https://memory-lane.maybelle.cryptograss.live
+          Memory Lane: https://memory-lane.maybelle.pickipedia.xyz
           MCP Server: http://10.0.0.2:8000
           Turns reach the record from each poller's own stream (no watcher)
 
@@ -188,13 +188,13 @@
           {% if user.kind | default('') == 'emergent' %}
           - {{ user.name }} ({{ (user.emergents | default([{'name': 'magent'}])) | map(attribute='name') | join(', ') }}'s own container): no ports; docker exec from recovery
           {% elif user.mood is defined %}
-          - {{ user.name }} (a Mood's container, for {{ user.people | join(', ') }}): ssh -p {{ user.ssh_port }} magent@hunter.cryptograss.live
+          - {{ user.name }} (a Mood's container, for {{ user.people | join(', ') }}): ssh -p {{ user.ssh_port }} magent@hunter.pickipedia.xyz
           {% else %}
-          - {{ user.name }}: ssh {{ user.name }}@hunter.cryptograss.live (port {{ user.ssh_port }})
+          - {{ user.name }}: ssh {{ user.name }}@hunter.pickipedia.xyz (port {{ user.ssh_port }})
           {% endif %}
           {% endfor %}
 
           Next steps:
-          - SSH in: ssh sshrouter@hunter.cryptograss.live <mood-slug>, or workbench
+          - SSH in: ssh sshrouter@hunter.pickipedia.xyz <mood-slug>, or workbench
           - Test MCP bootstrap on fresh Claude Code session
           ============================================

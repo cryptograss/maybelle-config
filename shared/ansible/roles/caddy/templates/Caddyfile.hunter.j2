@@ -4,7 +4,7 @@
     # Each Mood's previews (moods.caddy, below) get a certificate only when one
     # of their hostnames is first visited, and only for a hostname listed in
     # /etc/caddy/moods-ask: ten hostnames a Mood would pass Let's Encrypt's 50
-    # new certificates a week for cryptograss.live.
+    # new certificates a week for pickipedia.xyz, which the wiki shares.
     on_demand_tls {
         ask http://localhost:5555/check
     }
@@ -46,7 +46,7 @@ arthel.{{ user.name }}.{{ base_domain }} {
 {% endfor %}
 
 # faces: whose faces are in a picture (memory-lane faces/), for Moods and PickiPedia
-faces.{{ base_domain }} {
+faces.{{ base_domain }}{% if legacy_base_domain is defined %}, faces.{{ legacy_base_domain }}{% endif %} {
     reverse_proxy localhost:8090
 }
 
@@ -54,7 +54,7 @@ faces.{{ base_domain }} {
 # /var/lib/mood-folders each minute by hunter-mood-folders. Only that directory is
 # served, never /opt/magenta/moods itself. Public, as the Moods are. An SVG there runs
 # no script and loads nothing from elsewhere.
-folders.{{ base_domain }} {
+folders.{{ base_domain }}{% if legacy_base_domain is defined %}, folders.{{ legacy_base_domain }}{% endif %} {
     root * /var/lib/mood-folders
     header {
         Content-Security-Policy "default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'none'"

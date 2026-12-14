@@ -22,7 +22,7 @@
 
 - name: Fetch GlitchTip DSN from maybelle
   uri:
-    url: "https://glitchtip-dsn.maybelle.cryptograss.live/pickipedia-dsn.txt"
+    url: "https://glitchtip-dsn.maybelle.pickipedia.xyz/pickipedia-dsn.txt"
     user: deploy
     password: "{{ glitchtip_dsn_fetch_password }}"
     force_basic_auth: true

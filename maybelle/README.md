@@ -26,8 +26,8 @@ This allows maybelle to be wiped and rebuilt quickly - just reattach the volume 
 
 ### Services
 
-- **Jenkins**: https://maybelle.cryptograss.live - CI/CD for cryptograss projects
-- **Memory Lane**: https://memory-lane.maybelle.cryptograss.live - Web UI for magent conversation history
+- **Jenkins**: https://maybelle.pickipedia.xyz - CI/CD for cryptograss projects
+- **Memory Lane**: https://memory-lane.maybelle.pickipedia.xyz - Web UI for magent conversation history
 - **MCP Server**: http://10.0.0.2:8000 - Memory MCP server (private network, used by hunter containers)
 - **PostgreSQL**: magenta-postgres container on memory-lane-net network
 - **chain-head**: keeps Ethereum's head as each block lands (`manage.py watch_head`: a public node's newHeads socket, polling every 12 s when that drops); magenta's pages and `/api/block/` read it
@@ -44,7 +44,7 @@ Hunter's watcher POSTs to maybelle's ingest endpoint. Hunter containers use mayb
 
 ### Prerequisites
 1. Hetzner volume created and attached to maybelle (auto-mounted at `/mnt/HC_Volume_<id>`)
-2. SSH access configured for `root@maybelle.cryptograss.live`
+2. SSH access configured for `root@maybelle.pickipedia.xyz`
 3. This repo checked out on your laptop
 4. `ANSIBLE_VAULT_PASSWORD_FILE` env var pointing to your local vault password file
 

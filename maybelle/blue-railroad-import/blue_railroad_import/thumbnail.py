@@ -13,8 +13,8 @@ from cid import make_cid
 
 
 IPFS_GATEWAYS = [
-    "https://ipfs.delivery-kid.cryptograss.live",
-    "https://ipfs.maybelle.cryptograss.live",
+    "https://ipfs.delivery-kid.pickipedia.xyz",
+    "https://ipfs.maybelle.pickipedia.xyz",
     "https://ipfs.io",
 ]
 

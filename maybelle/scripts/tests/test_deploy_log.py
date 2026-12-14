@@ -36,19 +36,19 @@ ssh_key: |
 
 FINISHED = """PLAY [hunter] ******
 TASK [Gathering Facts] ******
-ok: [hunter.cryptograss.live]
+ok: [hunter.pickipedia.xyz]
 TASK [memory-lane : Write .env] ******
-changed: [hunter.cryptograss.live]
+changed: [hunter.pickipedia.xyz]
 [WARNING]: Platform linux on host hunter is using the discovered Python interpreter
 TASK [Restart the watcher] ******
-ok: [hunter.cryptograss.live]
+ok: [hunter.pickipedia.xyz]
 RUNNING HANDLER [restart caddy] ******
-changed: [hunter.cryptograss.live]
+changed: [hunter.pickipedia.xyz]
 TASK [Show the dsn] ******
-ok: [hunter.cryptograss.live] => {"msg": "postgres://magent:Zq8-correct-horse-battery@10.0.0.2/magenta_memory"}
+ok: [hunter.pickipedia.xyz] => {"msg": "postgres://magent:Zq8-correct-horse-battery@10.0.0.2/magenta_memory"}
 
 PLAY RECAP *********************************************************************
-hunter.cryptograss.live    : ok=4    changed=2    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0
+hunter.pickipedia.xyz    : ok=4    changed=2    unreachable=0    failed=0    skipped=1    rescued=0    ignored=0
 """
 
 FAILED = """TASK [Gathering Facts] ******
@@ -260,7 +260,7 @@ def test_started_early_it_reads_the_vault_first_then_waits_to_be_told(monkeypatc
 def test_a_plain_word_in_the_vault_is_left_as_written_and_what_was_taken_is_named(secrets):
     values, _ = secrets
     assert 'localhost' not in values and 'pickipedia' not in values  # a host, a database's name: on every line
-    log = FINISHED.replace('hunter.cryptograss.live', 'localhost') + 'TASK [Create pickipedia [db]] ***\nchanged: [localhost]\n'
+    log = FINISHED.replace('hunter.pickipedia.xyz', 'localhost') + 'TASK [Create pickipedia [db]] ***\nchanged: [localhost]\n'
     out, counts = poster.redact(log, values)
     assert counts['names'] == {'memory_lane_postgres_password': 1}
     text = poster.page('maybelle', 'finished', 1, out, counts)

@@ -495,7 +495,7 @@ def main():
     add_common_args(tracks_parser)
     tracks_parser.add_argument(
         '--delivery-kid-url',
-        default='https://delivery-kid.cryptograss.live',
+        default='https://delivery-kid.pickipedia.xyz',
         help='Base URL of the delivery-kid pinning service',
     )
     tracks_parser.add_argument(
@@ -529,8 +529,8 @@ def main():
     add_common_args(ipfs_parser)
     ipfs_parser.add_argument(
         '--gateway-url',
-        default='https://ipfs.delivery-kid.cryptograss.live',
-        help='IPFS gateway URL (default: https://ipfs.delivery-kid.cryptograss.live)',
+        default='https://ipfs.delivery-kid.pickipedia.xyz',
+        help='IPFS gateway URL (default: https://ipfs.delivery-kid.pickipedia.xyz)',
     )
     ipfs_parser.set_defaults(func=cmd_enrich_ipfs)
 
@@ -550,8 +550,8 @@ def main():
     add_common_args(torrent_parser)
     torrent_parser.add_argument(
         '--delivery-kid-url',
-        default='https://delivery-kid.cryptograss.live',
-        help='Delivery Kid service URL (default: https://delivery-kid.cryptograss.live)',
+        default='https://delivery-kid.pickipedia.xyz',
+        help='Delivery Kid service URL (default: https://delivery-kid.pickipedia.xyz)',
     )
     torrent_parser.add_argument(
         '--delivery-kid-api-key',
@@ -567,8 +567,8 @@ def main():
     add_common_args(pin_parser)
     pin_parser.add_argument(
         '--delivery-kid-url',
-        default='https://delivery-kid.cryptograss.live',
-        help='Delivery Kid service URL (default: https://delivery-kid.cryptograss.live)',
+        default='https://delivery-kid.pickipedia.xyz',
+        help='Delivery Kid service URL (default: https://delivery-kid.pickipedia.xyz)',
     )
     pin_parser.add_argument(
         '--delivery-kid-api-key',

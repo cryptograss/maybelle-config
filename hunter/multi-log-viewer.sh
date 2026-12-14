@@ -24,16 +24,16 @@ if [ $? != 0 ]; then
     tmux split-window -v -t $SESSION:0.2
 
     # Pane 0 (top-left): magent's poller, in its own container (its wakes, replies, costs)
-    tmux send-keys -t $SESSION:0.0 'ssh root@hunter.cryptograss.live "docker exec emergent-magent tail -F /tmp/mood-poller.log"' C-m
+    tmux send-keys -t $SESSION:0.0 'ssh root@hunter.pickipedia.xyz "docker exec emergent-magent tail -F /tmp/mood-poller.log"' C-m
 
     # Pane 1 (top-right): workbench, the people's box
-    tmux send-keys -t $SESSION:0.1 'ssh root@hunter.cryptograss.live "docker logs -f workbench"' C-m
+    tmux send-keys -t $SESSION:0.1 'ssh root@hunter.pickipedia.xyz "docker logs -f workbench"' C-m
 
     # Pane 2 (bottom-left): Caddy on the host (previews, <slug><N>.hunter)
-    tmux send-keys -t $SESSION:0.2 'ssh root@hunter.cryptograss.live "journalctl -u caddy -f"' C-m
+    tmux send-keys -t $SESSION:0.2 'ssh root@hunter.pickipedia.xyz "journalctl -u caddy -f"' C-m
 
     # Pane 3 (bottom-right): the emergents' containers (emergent-*)
-    tmux send-keys -t $SESSION:0.3 'ssh -t root@hunter.cryptograss.live "watch -n5 docker ps"' C-m
+    tmux send-keys -t $SESSION:0.3 'ssh -t root@hunter.pickipedia.xyz "watch -n5 docker ps"' C-m
 
     # Set pane titles
     tmux select-pane -t $SESSION:0.0 -T "emergent-magent (poller)"

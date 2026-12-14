@@ -16,9 +16,13 @@
     - ../../secrets/vault.yml
 
   vars:
-    domain_name: "delivery-kid.cryptograss.live"
-    ipfs_gateway_domain: "ipfs.delivery-kid.cryptograss.live"
-    ipfs_admin_domain: "ipfs-admin.delivery-kid.cryptograss.live"
+    domain_name: "delivery-kid.pickipedia.xyz"
+    ipfs_gateway_domain: "ipfs.delivery-kid.pickipedia.xyz"
+    ipfs_admin_domain: "ipfs-admin.delivery-kid.pickipedia.xyz"
+    # The names before pickipedia.xyz (cryptograss.live lapsed 13 Dec 2026; Justin, #ops, 14 Dec). The
+    # service and the gateway still answer to them: wiki pages, torrents and pinned metadata hold them.
+    legacy_domain_name: "delivery-kid.cryptograss.live"
+    legacy_ipfs_gateway_domain: "ipfs.delivery-kid.cryptograss.live"
     # The wiki the front end reads its catalog from (delivery-kid/frontend/app/config.js names it too;
     # frontend/tests/config.test.mjs holds the two files to each other).
     frontend_wiki: "https://pickipedia.xyz"
@@ -465,7 +469,7 @@
       copy:
         dest: /etc/caddy/Caddyfile
         content: |
-          {{ domain_name }} {
+          {{ domain_name }}, {{ legacy_domain_name }} {
               # Static audit blob written by maybelle's host cron via scp.
               # Read by pickipedia's Special:DeliveryKidAudit on view.
               handle /audit-latest.json {
@@ -521,7 +525,7 @@
               }
           }
 
-          {{ ipfs_gateway_domain }} {
+          {{ ipfs_gateway_domain }}, {{ legacy_ipfs_gateway_domain }} {
               reverse_proxy localhost:8080
           }
 
