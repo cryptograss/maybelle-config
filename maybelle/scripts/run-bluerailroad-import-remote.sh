@@ -8,7 +8,7 @@
 
 set -euo pipefail
 
-MAYBELLE="root@maybelle.cryptograss.live"
+MAYBELLE="root@maybelle.pickipedia.xyz"
 REMOTE_SCRIPT="/mnt/persist/maybelle-config/maybelle/scripts/run-bluerailroad-import.sh"
 
 echo "=== Blue Railroad Import (via maybelle) ==="

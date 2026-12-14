@@ -1,5 +1,5 @@
 ---
-# Each Mood's previews by its name, <slug>0-9.hunter.cryptograss.live, served from
+# Each Mood's previews by its name, <slug>0-9.hunter.pickipedia.xyz, served from
 # workbench (Cryptograss:Moods as Directories, step 4). Every minute, a script reads
 # the Mood directories under /opt/magenta/moods, gives each a block of ten ports (kept
 # in its .previews file), and writes /etc/caddy/moods.caddy and the hostnames Caddy

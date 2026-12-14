@@ -20,7 +20,7 @@
 JOB="$1"
 STATUS_DIR="$2"
 STATE_DIR="${JENKINS_HOME:-/var/jenkins_home}/alarm-state/$JOB"
-URL="${MEMORY_LANE_URL:-https://memory-lane.maybelle.cryptograss.live}/api/alarms/"
+URL="${MEMORY_LANE_URL:-https://memory-lane.maybelle.pickipedia.xyz}/api/alarms/"
 
 if [ -z "$JOB" ] || [ ! -d "$STATUS_DIR" ]; then
     echo "report-alarm: no job, or no status dir at $STATUS_DIR"

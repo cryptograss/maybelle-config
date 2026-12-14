@@ -15,14 +15,14 @@ hunter. The container is named after the Mood, and it holds what work in that
 Mood needs:
 
 - a workspace and the full toolchain (the `magenta` image);
-- its own web ports: `<mood>1.hunter.cryptograss.live` and so on, for preview
+- its own web ports: `<mood>1.hunter.pickipedia.xyz` and so on, for preview
   servers (a PickiPedia preview, a site under development);
 - the agents who work in that Mood, as its residents (below);
 - no `docker.sock`. A Mood's container can't reach hunter itself, which is why
   full tools can open up to the people in it (`people:` in the inventory).
 
 People reach it by SSH on its own port with any of the people's keys
-(`ssh -p <ssh_port> magent@hunter.cryptograss.live`), or through the router
+(`ssh -p <ssh_port> magent@hunter.pickipedia.xyz`), or through the router
 (`ssh sshrouter@hunter <container>`), which lets in only the people its
 `people:` names; an entry without `people:` lets in nobody.
 
@@ -190,7 +190,7 @@ Each Mood with a directory under `/moods` has ten preview ports in
 workbench, from 15000 up, given the first time it's seen and kept in its
 `.previews` file (ports beside hostnames; renaming the directory keeps
 them). A dev server started in workbench on one of them, bound to
-`0.0.0.0`, is at `https://<slug><N>.hunter.cryptograss.live`.
+`0.0.0.0`, is at `https://<slug><N>.hunter.pickipedia.xyz`.
 
 - `hunter-mood-previews` (mood-previews role), each minute as root, writes
   `/etc/caddy/moods.caddy` (each hostname to workbench's address on
@@ -199,7 +199,7 @@ them). A dev server started in workbench on one of them, bound to
 - Certificates on demand: one is asked for only when a hostname is first
   visited, and only for a hostname in `moods-ask` (Caddy's own
   `localhost:5555` answers). Ten names a Mood, all at once, would pass
-  Let's Encrypt's 50 new certificates a week for cryptograss.live.
+  Let's Encrypt's 50 new certificates a week for pickipedia.xyz.
 - A Mood named like a container that still has its own `<name>0-9`
   (uploads-and-embeds, docs-tests-qa) waits until that container retires.
 

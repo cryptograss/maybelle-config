@@ -7,8 +7,8 @@ all:
   vars:
     # Hetzner CX22 VPS
     # Domain and SSL
-    domain_name: delivery-kid.cryptograss.live
-    ipfs_gateway_domain: ipfs.delivery-kid.cryptograss.live
+    domain_name: delivery-kid.pickipedia.xyz
+    ipfs_gateway_domain: ipfs.delivery-kid.pickipedia.xyz
 
     # IPFS configuration
     ipfs_version: "0.27.0"

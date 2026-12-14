@@ -85,7 +85,7 @@ test( 'a video says how long it is, who is in it, where, and what to show before
 	assert.equal( jam.at, '2026-12-08T18:20:51.139Z' );
 	assert.equal( jam.hls, true );
 	assert.equal( jam.upright, false );
-	assert.equal( jam.poster, 'https://ipfs.delivery-kid.cryptograss.live/ipfs/' + JAM + '/poster.jpg' );
+	assert.equal( jam.poster, 'https://ipfs.delivery-kid.pickipedia.xyz/ipfs/' + JAM + '/poster.jpg' );
 	assert.equal( jam.torrent, 'https://delivery-kid.cryptograss.live/torrent/9888d93b0d7f476b28bbac6e4ee59b81c034b68f.torrent' );
 	assert.equal( byCid[ RYMAN ].venue, 'The Ryman' );
 	assert.equal( byCid[ UPRIGHT ].upright, true );

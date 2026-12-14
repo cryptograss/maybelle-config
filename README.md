@@ -57,14 +57,14 @@ ansible-vault decrypt secrets/vault.yml -o secrets/vault-plaintext.yml
 
 ## Architecture
 
-**Maybelle** (maybelle.cryptograss.live):
+**Maybelle** (maybelle.pickipedia.xyz):
 - Jenkins CI/CD in Docker
 - Caddy reverse proxy with automatic SSL
 - Builds arthel (justinholmes.com + cryptograss.live)
 - Hosts Memory Lane (PostgreSQL + Django + MCP server)
 - Deploys to hunter via SSH
 
-**Hunter** (hunter.cryptograss.live):
+**Hunter** (hunter.pickipedia.xyz):
 - Multi-user development containers
 - Watcher service (monitors conversations, writes to maybelle's database)
 - Per-user isolation with dedicated ports and SSH
@@ -133,7 +133,7 @@ This is written here, not only on the wiki, because the wiki is one of the thing
 ```bash
 apt install restic
 ansible-vault view secrets/vault.yml | grep offsite_restic_password    # into a file, say ~/.offsite-pw
-REPO=sftp:root@delivery-kid.cryptograss.live:/mnt/storage-box/offsite/restic
+REPO=sftp:root@delivery-kid.pickipedia.xyz:/mnt/storage-box/offsite/restic
 restic -r $REPO --password-file ~/.offsite-pw snapshots
 restic -r $REPO --password-file ~/.offsite-pw restore latest --target /restore
 ```

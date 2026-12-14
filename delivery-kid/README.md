@@ -16,8 +16,8 @@ pinning service's process.
 - **Hetzner CX22**: 2 vCPUs, **4 GB RAM**, 40 GB local NVMe, Ubuntu 24.04. No swap.
 - **Hetzner Storage Box BX11**: 1 TB, mounted over SMB/CIFS at `/mnt/storage-box`.
   Slow, cheap, big. Holds IPFS blocks, uploads, encodes and seeded files.
-- Names: `delivery-kid.cryptograss.live` (the front end at `/`, and the API), `ipfs.delivery-kid.cryptograss.live`
-  (the gateway), `ipfs-admin.delivery-kid.cryptograss.live` (kubo's WebUI, behind a password).
+- Names: `delivery-kid.pickipedia.xyz` (the front end at `/`, and the API), `ipfs.delivery-kid.pickipedia.xyz`
+  (the gateway), `ipfs-admin.delivery-kid.pickipedia.xyz` (kubo's WebUI, behind a password).
 
 ## What runs on it
 
@@ -35,7 +35,7 @@ All three are on the `delivery-kid-net` Docker network and `restart: unless-stop
 **Caddy** (systemd, on the host, installed from Caddy's GitHub release) holds the
 TLS names and routes:
 
-- `delivery-kid.cryptograss.live`: the API paths go to `localhost:3001`;
+- `delivery-kid.pickipedia.xyz`: the API paths go to `localhost:3001`;
   `/webseed/{cid}/{name}/{path}` is rewritten to `/ipfs/{cid}/{path}` on the
   gateway (BEP 19 webseeds, so a torrent client can fetch from IPFS too);
   `/download/{cid}/video` and `/download/{cid}/audio` send a video Release
@@ -44,8 +44,8 @@ TLS names and routes:
   download buttons; content this node doesn't hold is refused;
   `/audit-latest.json` is served from `/var/lib/delivery-kid-audit` (written
   by maybelle's audit cron, read by `Special:DeliveryKidAudit`).
-- `ipfs.delivery-kid.cryptograss.live`: the gateway, `localhost:8080`.
-- `ipfs-admin.delivery-kid.cryptograss.live`: kubo's API at `localhost:5001`, behind basic auth.
+- `ipfs.delivery-kid.pickipedia.xyz`: the gateway, `localhost:8080`.
+- `ipfs-admin.delivery-kid.pickipedia.xyz`: kubo's API at `localhost:5001`, behind basic auth.
 
 ### Why the seeder is its own container
 
@@ -123,7 +123,7 @@ every 2 minutes for as long as a Release has no torrent.
 
 ## The front end
 
-`https://delivery-kid.cryptograss.live/` is a feed of everything delivery-kid
+`https://delivery-kid.pickipedia.xyz/` is a feed of everything delivery-kid
 distributes, newest first: videos, records, songs. Each has a page that plays
 it, and songs can be collected into a playlist that opens in Rabbithole
 (Justin and Skyler, #general and #uploads-and-embeds, 11 Dec 2026). The code
@@ -200,8 +200,8 @@ By pull request to `production`, then a redeploy of delivery-kid from maybelle
 ## Setting up a new box
 
 1. Provision a CX22 (Ubuntu 24.04, an SSH key) and a BX11 Storage Box with SMB enabled.
-2. Point `delivery-kid.cryptograss.live`, `ipfs.delivery-kid.cryptograss.live` and
-   `ipfs-admin.delivery-kid.cryptograss.live` at the VPS.
+2. Point `delivery-kid.pickipedia.xyz`, `ipfs.delivery-kid.pickipedia.xyz` and
+   `ipfs-admin.delivery-kid.pickipedia.xyz` at the VPS.
 3. `cp ansible/inventory.yml.example ansible/inventory.yml` and fill it in. The
    Storage Box password and the API keys come from `secrets/vault.yml`, where a
    person puts them.
