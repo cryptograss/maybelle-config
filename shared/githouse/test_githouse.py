@@ -191,8 +191,11 @@ class GithouseTest(Repos):
         self.assertEqual(self.push('re', 'HEAD:re/foo')[0], 0)
         code, said = self.push('re', 'HEAD:magent/foo')
         self.assertNotEqual(code, 0)
-        self.assertIn('re pushes re/<name> branches only', said)
-        self.assertNotEqual(self.push('re', 'HEAD:main')[0], 0)
+        self.assertIn('re pushes re/<name> branches only (git push <remote> HEAD:re/foo)', said)
+        self.assertIn('why, and what to do: https://pickipedia.xyz/wiki/Cryptograss:Githouse', said)
+        code, said = self.push('re', 'HEAD:main')
+        self.assertNotEqual(code, 0)
+        self.assertIn('main: a deploy branch, moved only by a merge here', said)
         self.assertNotEqual(self.push('re', 'HEAD:re')[0], 0)
         self.assertNotEqual(self.push('', 'HEAD:re/bar')[0], 0)  # not through githouse auth
         run('git', 'tag', 'v1', cwd=self.work)
