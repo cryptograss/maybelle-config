@@ -102,6 +102,8 @@ NAME = re.compile(r'[a-z][a-z0-9-]{0,31}')
 BRANCH = re.compile(r'[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*')
 PUBKEY = re.compile(r'^(sk-)?(ssh-ed25519|ecdsa-sha2-nistp\d+|ssh-rsa)(@openssh\.com)? [A-Za-z0-9+/=]+( \S+)?$')
 ZERO = '0' * 40
+# What a refused push is told to read (Justin, #ops, 14 Dec 2026: "Can the pre-receive hook link to a doc explaining?").
+HELP = 'https://pickipedia.xyz/wiki/Cryptograss:Githouse'
 EVERY = 60  # seconds between fetches of any one repository
 GIT_TIMEOUT = 120  # seconds before a hung git/ssh child is killed instead of wedging a loop or hook
 
@@ -194,8 +196,14 @@ def check(repo, user, updates):
             refused.append(f'{ref}: only branches are pushed here (no tags)')
             continue
         branch = ref[len('refs/heads/'):]
-        if not branch.startswith(f'{user}/') or owned(branch) or not BRANCH.fullmatch(branch):
-            refused.append(f'{branch}: {user} pushes {user}/<name> branches only')
+        if owned(branch):
+            refused.append(f'{branch}: a deploy branch, moved only by a merge here; '
+                           f'push {user}/<name> and merge it from its pill')
+            continue
+        if not branch.startswith(f'{user}/') or not BRANCH.fullmatch(branch):
+            mine = f'{user}/{branch.rsplit("/", 1)[-1]}' if BRANCH.fullmatch(branch) else f'{user}/<name>'
+            refused.append(f'{branch}: {user} pushes {user}/<name> branches only '
+                           f'(git push <remote> HEAD:{mine})')
             continue
         if old == ZERO and new != ZERO:
             kind = retired(repo, branch)
@@ -1110,6 +1118,8 @@ def main(argv):
                 refused = check_secrets(repo, updates)
             for message in refused:
                 sys.stderr.write(f'githouse: {message}\n')
+            if refused:
+                sys.stderr.write(f'githouse: why, and what to do: {HELP}\n')
             return 1 if refused else 0
         after(repo, user, updates)
         return 0
