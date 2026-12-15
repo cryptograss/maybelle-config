@@ -16,5 +16,8 @@ export const GATEWAY = 'https://ipfs.delivery-kid.pickipedia.xyz';
 /** Rabbithole, on the wiki's origin. */
 export const RABBITHOLE = WIKI + '/rabbithole/';
 
+/** The bacon graph (the connectome), on the wiki's origin, as Rabbithole hosts it. */
+export const BACON = WIKI + '/bacon';
+
 /** The Release namespace on the wiki. */
 export const RELEASE_NS = 3004;

@@ -15,7 +15,7 @@
  */
 
 import {
-	address, ago, asked, blockLabel, bytes, clock, magnet, pickEncoding, pinned, playlist, playsInRabbithole,
+	address, ago, asked, baconLink, blockLabel, bytes, clock, magnet, pickEncoding, pinned, playlist, playsInRabbithole,
 	rabbitholeLink, rabbitholeRecord, SHELVES, shown, songsOf, wikiPage,
 } from './catalog.js';
 import { h, keep, kept } from './dom.js';
@@ -341,11 +341,13 @@ function headOf( item ) {
 
 function actionsOf( item ) {
 	const songs = songsOf( item, state.catalog.byCid );
+	const bacon = baconLink( item );
 	const listen = item.kind === 'record' ? ( songs.length ? rabbitholeRecord( item.cid ) : null )
 		: ( playsInRabbithole( item ) ? rabbitholeLink( [ item.cid ] ) : null );
 	return h( 'div', { class: 'actions' },
 		listen ? h( 'a', { class: 'button carrot', href: listen, ...out }, '🐰 Listen in Rabbithole' ) : null,
 		songs.length ? addButton( item ) : null,
+		bacon ? h( 'a', { class: 'button', href: bacon, ...out, title: 'Who is in it, and how each is tied to everyone else: the Oracle of Bluegrass Bacon' }, '🥓 Bacon graph' ) : null,
 		h( 'a', { class: 'button', href: wikiPage( item.page ), ...out, title: 'Its page on PickiPedia: credits, captions, discussion' }, 'Release page' ),
 		item.torrent ? h( 'a', { class: 'button', href: item.torrent, title: 'The .torrent file' }, 'BitTorrent' ) : null,
 		! item.torrent && magnet( item ) ? h( 'a', { class: 'button', href: magnet( item ) }, 'Magnet link' ) : null,
