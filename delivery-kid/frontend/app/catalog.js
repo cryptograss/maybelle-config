@@ -14,7 +14,7 @@
  * tests/catalog.test.mjs hold it to real Release pages.
  */
 
-import { GATEWAY, RABBITHOLE, WIKI } from './config.js';
+import { BACON, GATEWAY, RABBITHOLE, WIKI } from './config.js';
 
 /** MediaWiki capitalises a title's first letter; a base32 CID (bafy…) is lowercase, a Qm… one is case-sensitive. */
 export function normalCid( cid ) {
@@ -141,6 +141,7 @@ export function itemFrom( page ) {
 		trackers: names( data.bittorrent_trackers ),
 		captions: false,
 		charted: false,
+		ensemble: [],
 	};
 	if ( kind === 'video' ) {
 		// What delivery-kid encodes is an HLS folder under the CID, whatever file_type says of the upload.
@@ -192,7 +193,7 @@ export function buildCatalog( pages, created = {} ) {
 			continue;
 		}
 		if ( named.sub ) {
-			subs.push( named );
+			subs.push( { ...named, data: page.data } );
 			continue;
 		}
 		const item = itemFrom( { ...page, created: created[ page.pageid ] || null } );
@@ -200,7 +201,7 @@ export function buildCatalog( pages, created = {} ) {
 			byCid[ item.cid ] = item;
 		}
 	}
-	for ( const { cid, sub } of subs ) {
+	for ( const { cid, sub, data } of subs ) {
 		const item = byCid[ cid ];
 		if ( ! item ) {
 			continue;
@@ -211,6 +212,11 @@ export function buildCatalog( pages, created = {} ) {
 		if ( sub === 'Metadata' ) {
 			// A chart in Rabbithole's editor: the song has been worked on there.
 			item.charted = true;
+			// and who plays on it, where the chart says: the names its ensemble is keyed by
+			const ens = data && typeof data === 'object' && ! Array.isArray( data ) ? data.ensemble : null;
+			if ( ens && typeof ens === 'object' && ! Array.isArray( ens ) ) {
+				item.ensemble = Object.keys( ens ).map( ( n ) => n.trim() ).filter( Boolean );
+			}
 		}
 	}
 	// A track says its record; a record says its tracks. Each is filled in from the other, so a record's
@@ -396,6 +402,32 @@ export function rabbitholeLink( cids ) {
 	}
 	params.set( 'play', '1' );
 	return RABBITHOLE + '?' + params.toString();
+}
+
+/**
+ * The bacon graph of a release that has an ensemble: who is in it, and how
+ * each is tied to everyone else (Justin, #general, 15 Dec 2026: "For
+ * Releases where we have an ensemble, can we show a bacon graph?").
+ *
+ * The graph holds a video with two or more performers as a night of its own,
+ * `video:<cid>`; a song whose chart names its ensemble either as a record of
+ * its own, `release:<cid>`, or, where a Song page has it as a cut, by its
+ * CID. The graph reads `m` first and `cut` after, so a song's link names
+ * both and opens whichever the graph has. One person ties nobody to anybody:
+ * no graph for one.
+ *
+ * @param {Object} item
+ * @return {?string}
+ */
+export function baconLink( item ) {
+	const cid = normalCid( item.cid );
+	if ( item.kind === 'video' && ( item.performers || [] ).length >= 2 ) {
+		return BACON + '?' + new URLSearchParams( { m: 'video:' + cid } ).toString();
+	}
+	if ( item.kind !== 'video' && ( item.ensemble || [] ).length >= 2 ) {
+		return BACON + '?' + new URLSearchParams( { m: 'release:' + cid, cut: cid } ).toString();
+	}
+	return null;
 }
 
 /** Rabbithole's address for a whole record. */

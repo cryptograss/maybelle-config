@@ -15,7 +15,7 @@ import { createRequire } from 'node:module';
 import { test } from 'node:test';
 
 import {
-	address, ago, asked, audioInFolder, blockLabel, buildCatalog, bytes, clock, itemFrom, kindOf, magnet, normalCid,
+	address, ago, asked, audioInFolder, baconLink, blockLabel, buildCatalog, bytes, clock, itemFrom, kindOf, magnet, normalCid,
 	pickEncoding, playlist, playsInRabbithole, rabbitholeLink, rabbitholeRecord, releaseTitle, SHELVES, shown,
 	songsOf, timecode, wikiFile, wikiPage,
 } from '../app/catalog.js';
@@ -248,4 +248,17 @@ test( 'captions: WebVTT as written, SRT turned into it, anything else nothing', 
 	assert.equal( toWebVtt( '1\r\n00:00:01,000 --> 00:00:02,500\r\nHello' ), 'WEBVTT\n\n1\n00:00:01.000 --> 00:00:02.500\nHello\n' );
 	assert.equal( toWebVtt( 'Not captions at all' ), '' );
 	assert.equal( toWebVtt( undefined ), '' );
+} );
+
+test( 'a release with an ensemble opens its bacon graph; one with nobody, or one person, does not', () => {
+	assert.equal( baconLink( byCid[ JAM ] ), 'https://pickipedia.xyz/bacon?m=video%3A' + JAM, 'four performers: the night the graph makes of it' );
+	assert.equal( baconLink( byCid[ RYMAN ] ), null, 'no performers said' );
+	assert.equal( baconLink( { ...byCid[ JAM ], performers: [ 'Kyle Tuttle' ] } ), null, 'one ties nobody to anybody' );
+	// A song's chart names its ensemble: the graph has it as a record of its own, or as a cut.
+	const charted = buildCatalog( pages.map( ( p ) => ( p.title === 'Release:' + SILVER + '/Metadata'
+		? { ...p, data: { ensemble: { 'Justin Holmes': [ 'guitar' ], 'Harry Clark': [ 'mandolin' ] } } } : p ) ), kept.created );
+	assert.deepEqual( charted.byCid[ SILVER ].ensemble, [ 'Justin Holmes', 'Harry Clark' ] );
+	assert.equal( baconLink( charted.byCid[ SILVER ] ), 'https://pickipedia.xyz/bacon?m=release%3A' + SILVER + '&cut=' + SILVER );
+	assert.equal( baconLink( byCid[ SILVER ] ), null, 'the fixture keeps no chart text, so no ensemble' );
+	assert.equal( baconLink( { ...byCid[ PAINT ], ensemble: undefined } ), null, 'a catalog kept from before has no ensemble' );
 } );

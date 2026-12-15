@@ -94,7 +94,7 @@ export async function loadCatalog( { signal } = {} ) {
 		createdTimes( { signal } ).catch( () => ( {} ) ),
 	] );
 	return buildCatalog( pages.map( ( p ) => ( {
-		title: p.title, pageid: p.pageid, data: p.model === 'release-yaml' ? yamlOf( p.text ) : null,
+		title: p.title, pageid: p.pageid, data: p.model === 'release-yaml' || p.model === 'recording-metadata-yaml' ? yamlOf( p.text ) : null,
 	} ) ), created );
 }
 
