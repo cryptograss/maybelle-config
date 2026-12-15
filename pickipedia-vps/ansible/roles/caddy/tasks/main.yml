@@ -130,6 +130,22 @@
               file_server
           }
 
+          # The deliveries' own address (Justin, #rabbithole, 15 Dec 2026,
+          # 22:51Z: "pickipedia.xyz/rabbithole/?feed ... We can keep it, but
+          # let's also alias pickipedia.xyz/delivery-kid to it"). Like
+          # /bacon it is the app's index.html at an address of its own, not
+          # a redirect: the address stays as typed. The app reads the path,
+          # opens on the deliveries, and writes this address for them
+          # (rabbithole: src/shell.js, FEED_PATH); /rabbithole/?feed is
+          # still read. Nothing under it is the app's: /delivery-kid/else
+          # goes on to the wiki, which has no such page.
+          @deliveries_door path /delivery-kid /delivery-kid/
+          handle @deliveries_door {
+              root * /var/www/rabbithole/dist
+              rewrite * /index.html
+              file_server
+          }
+
           # XML sitemap, regenerated on a cron by the mediawiki role. Served
           # straight off disk from outside the MediaWiki tree — Jenkins rsyncs
           # deploys over {{ mediawiki_root }}, so anything generated in there
