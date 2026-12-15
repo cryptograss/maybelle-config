@@ -23,9 +23,9 @@
     # service and the gateway still answer to them: wiki pages, torrents and pinned metadata hold them.
     legacy_domain_name: "delivery-kid.cryptograss.live"
     legacy_ipfs_gateway_domain: "ipfs.delivery-kid.cryptograss.live"
-    # The wiki the front end reads its catalog from (delivery-kid/frontend/app/config.js names it too;
-    # frontend/tests/config.test.mjs holds the two files to each other).
-    frontend_wiki: "https://pickipedia.xyz"
+    # Where delivery-kid's front page lives: the deliveries inside Rabbithole, on the wiki's own origin
+    # (rabbithole src/deliveries). This host's / goes there; see the Caddy site below.
+    rabbithole_home: "https://pickipedia.xyz/rabbithole/"
     caddy_version: "2.11.7"  # installed from its GitHub release where there is no Caddy yet
     # Pinning service authorized wallets - same as maybelle
     authorized_wallets_config: "{{ lookup('file', playbook_dir + '/../../maybelle/pinning-service/authorized-wallets.json') | from_json }}"
@@ -125,27 +125,13 @@
           - "--exclude=.pytest_cache"
         delete: yes
 
-    # delivery-kid's front end (delivery-kid/frontend): the feed of everything it distributes, at
-    # https://{{ domain_name }}/ (Justin and Skyler, #general and #uploads-and-embeds, 11 Dec 2026).
-    # Plain files, served by Caddy below. The pinning service has no part in it: the page reads the
-    # catalog from PickiPedia and the pins from the gateway, so a deploy or a crash of the service
-    # doesn't take the feed down with it.
-    - name: Front end directory
+    # delivery-kid's front end was plain files here, from 11 to 15 Dec 2026 (delivery-kid/frontend, copied
+    # to /var/www/delivery-kid). It lives inside Rabbithole now, and this host's / goes there (the Caddy
+    # site below), so the copy on the box goes too: nothing serves it.
+    - name: The old front end's files are gone from the box
       file:
         path: /var/www/delivery-kid
-        state: directory
-        mode: '0755'
-
-    - name: Copy the front end
-      synchronize:
-        src: "{{ playbook_dir }}/../frontend/"
-        dest: /var/www/delivery-kid/
-        rsync_opts:
-          - "--exclude=tests"
-          - "--exclude=serve.py"
-          - "--exclude=__pycache__"
-          - "--chmod=D755,F644"
-        delete: yes
+        state: absent
 
     - name: Create Docker network for services
       docker_network:
@@ -504,23 +490,24 @@
                   reverse_proxy /staging/* localhost:3001
                   reverse_proxy /peaks/* localhost:3001
                   reverse_proxy /download/* localhost:3001
-                  # The front end (delivery-kid/frontend, in /var/www/delivery-kid): the feed at /, and
-                  # its scripts and styles beside it. It asks PickiPedia for the catalog and the gateway
-                  # for the pins, and this policy lets the page reach nothing else: no script but its
-                  # own, no style but its own, nobody framing it. blob: is hls.js's (the stream it
-                  # assembles, its worker) and the captions'.
-                  @frontend path / /index.html /favicon.svg /app/* /vendor/*
-                  handle @frontend {
-                      root * /var/www/delivery-kid
-                      header {
-                          Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https://{{ ipfs_gateway_domain }} {{ frontend_wiki }}; media-src blob: https://{{ ipfs_gateway_domain }}; connect-src https://{{ ipfs_gateway_domain }} {{ frontend_wiki }}; worker-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
-                          X-Content-Type-Options nosniff
-                          Referrer-Policy strict-origin-when-cross-origin
-                          # Asked again each visit, and answered "not changed" unless a deploy changed it.
-                          Cache-Control no-cache
-                      }
-                      file_server
+                  # The front page is Rabbithole's now (rabbithole src/deliveries; Justin, #rabbithole,
+                  # 15 Dec 2026: come in by delivery-kid and "end up in exactly the same state as if you
+                  # had played it through rabbithole/bacon"). The addresses this host gave out from 11 to
+                  # 15 Dec go where they meant: /?v=<cid> to that release's page (its &t= goes with it),
+                  # /?shelf=<key> to that shelf, anything else at / to the front of the deliveries.
+                  # Found, not Moved Permanently: a browser keeps a 301 for good.
+                  @release {
+                      path / /index.html
+                      query v=*
                   }
+                  redir @release {{ rabbithole_home }}?{query} 302
+                  @shelf {
+                      path / /index.html
+                      query shelf=*
+                  }
+                  redir @shelf {{ rabbithole_home }}?feed={query.shelf} 302
+                  @front path / /index.html
+                  redir @front {{ rabbithole_home }}?feed 302
                   respond "delivery-kid pinning service" 200
               }
           }

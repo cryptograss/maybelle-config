@@ -18,7 +18,6 @@ on:
       - 'hunter/**'
       - 'scripts/**'
       - 'delivery-kid/pinning-service/**'
-      - 'delivery-kid/frontend/**'
       - 'maybelle/scripts/**'
       - 'maybelle/blue-railroad-import/**'
       - '.github/workflows/tests.yml'
@@ -29,7 +28,6 @@ on:
       - 'hunter/**'
       - 'scripts/**'
       - 'delivery-kid/pinning-service/**'
-      - 'delivery-kid/frontend/**'
       - 'maybelle/scripts/**'
       - 'maybelle/blue-railroad-import/**'
       - '.github/workflows/tests.yml'
@@ -64,22 +62,24 @@ jobs:
         # used to be excluded here went with the code they tested (#121).
         run: pytest -v
 
-  # delivery-kid's front end (delivery-kid/frontend): plain files Caddy serves, with no build step, so
-  # these tests are the only thing that runs its code before a person's browser does. They hold the
-  # catalog to real Release pages, and the page to the Caddy site and its Content-Security-Policy in
-  # delivery-kid/ansible/playbook.yml, which is why '**/ansible/**' above brings them round too.
-  delivery-kid-front-end:
+  # delivery-kid's front page: the host's / goes to the deliveries inside Rabbithole, and every other path
+  # stays the pinning service's. Asked of the Caddyfile in delivery-kid/ansible/playbook.yml, run by the
+  # Caddy that playbook installs, which is why '**/ansible/**' above brings it round.
+  delivery-kid-front-page:
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-python@v5
         with:
-          node-version: '22'
+          python-version: '3.12'
+
+      - name: Install test dependencies
+        run: pip install pytest PyYAML jinja2
 
       - name: Run tests
-        run: node --test delivery-kid/frontend/tests/*.test.mjs
+        run: python -m pytest -q delivery-kid/ansible/test_front_page.py
 
   # The storage audit decides what the wiki tells us to delete, so being
   # wrong there costs records rather than a red build. Its tests arrived
