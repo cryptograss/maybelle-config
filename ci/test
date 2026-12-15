@@ -25,6 +25,10 @@ echo '--- delivery-kid front page'
 # delivery-kid.pickipedia.xyz/ goes to the deliveries inside Rabbithole, and every other path stays the
 # service's: asked of the playbook's own Caddyfile, run by the Caddy the playbook installs (fetched once).
 python -m pytest -q delivery-kid/ansible/test_front_page.py
+echo '--- the wiki box serves Rabbithole at its doors'
+# pickipedia.xyz/rabbithole/, /bacon and /delivery-kid are the app, and everything else is still the wiki's:
+# asked of the caddy role's own Caddyfile, run by the same Caddy.
+python -m pytest -q pickipedia-vps/ansible/roles/caddy/test_app_doors.py
 echo '--- the playbooks parse'
 # ansible splits a task's words when it loads the playbook, before anything runs: the first deploy of the
 # branches agent died there on an apostrophe (9 Nov), and nothing above would have seen it. Without the
