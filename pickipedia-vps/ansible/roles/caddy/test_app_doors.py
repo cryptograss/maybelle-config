@@ -27,6 +27,7 @@ import yaml
 ROLE = Path(__file__).parent
 REPO = ROLE.parents[3]
 APP = 'the app, as built'
+CARD = "the app's card template, as built"
 
 
 def caddy_binary(version):
@@ -58,6 +59,7 @@ def host(tmp_path_factory):
     dist = where / 'dist'
     dist.mkdir()
     (dist / 'index.html').write_text(APP)
+    (dist / 'rabbithole.html').write_text(CARD)
     (dist / 'assets').mkdir()
     (dist / 'assets' / 'main.js').write_text('a file of the app')
     site, nobody = free_port(), free_port()
@@ -90,11 +92,11 @@ def host(tmp_path_factory):
         running.wait(timeout=10)
 
 
-def ask(host, path):
-    """One GET, following nothing: (status, Location, body)."""
+def ask(host, path, agent=None):
+    """One GET, following nothing, as `agent` says it is (http.client says nothing): (status, Location, body)."""
     conn = http.client.HTTPConnection(host, timeout=10)
     try:
-        conn.request('GET', path)
+        conn.request('GET', path, headers={'User-Agent': agent} if agent else {})
         answer = conn.getresponse()
         return answer.status, answer.getheader('Location'), answer.read().decode()
     finally:
@@ -126,6 +128,52 @@ def test_the_doors_there_already_are_as_they_were(host, path):
 
 def test_the_apps_files_are_still_asked_for_under_rabbithole(host):
     assert ask(host, '/rabbithole/assets/main.js') == (200, None, 'a file of the app')
+
+
+# What link previews say they are, as seen asking (Telegram, iMessage, Signal, Slack, Discord, Mastodon, Bluesky,
+# Matrix's Synapse), and two that are people.
+READERS = [
+    'TelegramBot (like TwitterBot)',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_11_1) AppleWebKit/601.2.4 (KHTML, like Gecko) Version/9.0.1 '
+    'Safari/601.2.4 facebookexternalhit/1.1 Facebot Twitterbot/1.0',
+    'WhatsApp/2',
+    'Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)',
+    'Mozilla/5.0 (compatible; Discordbot/2.0; +https://discordapp.com)',
+    'http.rb/5.2.0 (Mastodon/4.3.0; +https://mastodon.social/)',
+    'Mozilla/5.0 (compatible; Bluesky Cardyb/1.1; +mailto:support@bsky.app)',
+    'Synapse (bot; +https://github.com/matrix-org/synapse)',
+]
+PEOPLE = [
+    'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0',
+    'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Brave Chrome/131.0 Mobile Safari/537.36',
+]
+
+
+@pytest.mark.parametrize('agent', READERS)
+@pytest.mark.parametrize('path', ['/rabbithole/?track=QmehWUaSJp8v&v', '/rabbithole/?v=QmehWUaSJp8v', '/rabbithole/'])
+def test_a_link_preview_reader_gets_the_card_template(host, path, agent):
+    # Justin, #connectome, 16 Dec 2026: a shared link's card "oughta say the name of the vid and have an image
+    # preview". The template asks the wiki which release it is; only a reader of link previews is sent there.
+    assert ask(host, path, agent) == (200, None, CARD)
+
+
+@pytest.mark.parametrize('agent', PEOPLE + [None])
+@pytest.mark.parametrize('path', ['/rabbithole/?track=QmehWUaSJp8v&v', '/rabbithole/'])
+def test_a_person_gets_the_app_with_nothing_asked_first(host, path, agent):
+    assert ask(host, path, agent) == (200, None, APP)
+
+
+@pytest.mark.parametrize('path, answer', [
+    ('/rabbithole/assets/main.js', (200, None, 'a file of the app')),
+    ('/bacon', (200, None, APP)),
+])
+def test_a_reader_asking_for_anything_else_gets_what_anyone_does(host, path, answer):
+    assert ask(host, path, READERS[0]) == answer
+
+
+def test_a_reader_asking_the_wiki_still_reaches_the_wiki(host):
+    status, location, _ = ask(host, '/wiki/Main_Page', READERS[0])
+    assert (status, location) == (502, None)
 
 
 @pytest.mark.parametrize('path', [
