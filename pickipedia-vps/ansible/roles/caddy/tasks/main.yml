@@ -90,6 +90,29 @@
               file_server
           }
 
+          # The card a shared Rabbithole link shows (Justin, #connectome,
+          # 16 Dec 2026, 03:51Z, of /rabbithole/?track=QmehWUaSJp8v&v: "the
+          # social card here oughta say the name of the vid and have an
+          # image preview"). A link-preview reader runs no script, so the
+          # head is written here: the app's build carries rabbithole.html, a
+          # Caddy template that asks the wiki which release the address
+          # names and puts its name and picture in index.html's head
+          # (rabbithole: public/rabbithole.html says how). Only a reader
+          # that says it is one, by its User-Agent, is sent there: a
+          # person's app never waits on those questions, nor fails with
+          # them. Until a build with that file is deployed, try_files falls
+          # through to index.html, and the card is as it was.
+          @rabbithole_card {
+              path /rabbithole/
+              header_regexp User-Agent (?i)(bot|crawl|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord|mastodon|pleroma|misskey|cardyb|embedly|iframely|skype|linkedin|pinterest|vkshare)
+          }
+          handle @rabbithole_card {
+              root * /var/www/rabbithole/dist
+              try_files /rabbithole.html /index.html
+              templates
+              file_server
+          }
+
           # Rabbithole, the installable player: the Vite build in dist/,
           # served same-origin with the wiki so its /api.php calls carry
           # the reader's session. Any path inside /rabbithole/ that is not
