@@ -1700,6 +1700,8 @@
     # request.session or request.user), and reading django_session would let
     # unreviewed code take over a live admin session. to_regclass skips any
     # that don't exist (authtoken_token only appears with DRF's authtoken).
+    # And Whirly's tables, all of them, by their whirly_ prefix: they are
+    # booking's private half (contacts, correspondence, deal terms, lodging).
     - name: Grant memory-lane preview role its privileges
       command: docker exec -i magenta-postgres psql -U magent -d magenta_memory -v ON_ERROR_STOP=1 -q
       args:
@@ -1716,6 +1718,17 @@
               IF to_regclass(format('public.%I', t)) IS NOT NULL THEN
                 EXECUTE format('REVOKE SELECT ON public.%I FROM memory_lane_preview', t);
               END IF;
+            END LOOP;
+          END $$;
+          -- Whirly's tables (memory-lane's whirly app: booking contacts, what was
+          -- said with talent buyers, deal terms, lodging) are private: a preview
+          -- runs unreviewed code, so it reads none of them. By prefix, so a table
+          -- a later Whirly migration adds is covered at the next deploy.
+          DO $$
+          DECLARE t text;
+          BEGIN
+            FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'whirly\_%' LOOP
+              EXECUTE format('REVOKE ALL ON public.%I FROM memory_lane_preview', t);
             END LOOP;
           END $$;
           ALTER DEFAULT PRIVILEGES FOR ROLE magent IN SCHEMA public GRANT SELECT ON TABLES TO memory_lane_preview;
