@@ -55,6 +55,7 @@ def maybelle(tmp_path):
     persist = tmp_path / 'persist'
     aged(persist / 'magenta/backups/daily/magenta_memory_100.dump', 30)
     aged(persist / 'magenta/backups/daily/magenta_memory_200.dump', 2)
+    aged(persist / 'magenta/backups/whirly/daily/magenta_whirly_200.dump', 2)
     aged(persist / 'pickipedia/backups/pickipedia_20261113.sql.gz', 2)
     aged(persist / 'hunter-vcs/latest/manifest.json', 1)
     (persist / 'githouse/git').mkdir(parents=True)
@@ -80,11 +81,11 @@ def the(calls, start):
 def test_everything_fresh_is_sent_and_ok(maybelle):
     run, persist, _ = maybelle
     code, result, calls = run()
-    assert code == 0 and result.startswith('OK 6 parts sent')
+    assert code == 0 and result.startswith('OK 7 parts sent')
     backup = the(calls, 'restic')[2]                       # after cat config and init
     assert ' backup --host maybelle --tag offsite ' in backup
     assert 'magenta_memory_200.dump' in backup and 'magenta_memory_100.dump' not in backup   # the newest only
-    for part in ('pickipedia/backups/pickipedia_20261113.sql.gz', 'pickipedia/files', 'offsite-staging/glitchtip.dump', 'githouse/git',
+    for part in ('magenta/backups/whirly/daily/magenta_whirly_200.dump', 'pickipedia/backups/pickipedia_20261113.sql.gz', 'pickipedia/files', 'offsite-staging/glitchtip.dump', 'githouse/git',
                  'hunter-vcs/latest'):
         assert str(persist / part) in backup
     assert (persist / 'offsite-staging/glitchtip.dump').read_text() == 'dump\n'

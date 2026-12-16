@@ -6,6 +6,7 @@
 #
 # Daily, from root's cron on maybelle. One snapshot holds:
 #   - the newest daily dump of the magenta database (backup-postgres.sh makes it at 03:00)
+#   - the newest daily dump of Whirly's database, booking's private half (the same script, the same hour)
 #   - the newest dump of PickiPedia's database (backup-pickipedia.sh, 03:30)
 #   - PickiPedia's uploaded files, all of them, mirrored here from the wiki's server first
 #   - a dump of GlitchTip's database, made here
@@ -97,6 +98,7 @@ mkdir -p "$STAGE" "$FILES_MIRROR"
 # --- gather ---
 
 newest "magenta database" "$PERSIST/magenta/backups/daily" 'magenta_memory_*.dump'
+newest "Whirly database" "$PERSIST/magenta/backups/whirly/daily" 'magenta_whirly_*.dump'
 newest "PickiPedia database" "$PERSIST/pickipedia/backups" 'pickipedia_*.sql.gz'
 
 # PickiPedia's uploads, whole. A mirror (--delete): the history is restic's. MediaWiki rebuilds thumb/.
