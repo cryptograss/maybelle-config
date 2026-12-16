@@ -162,10 +162,21 @@
           # (rabbithole: src/shell.js, FEED_PATH); /rabbithole/?feed is
           # still read. Nothing under it is the app's: /delivery-kid/else
           # goes on to the wiki, which has no such page.
+          #
+          # Its head is the deliveries' card (Skyler, #other-web, 16 Dec
+          # 2026, the day the email announcing the page went out: a pasted
+          # link showed a blank title and no picture). As for /bacon, the
+          # app's build carries a Caddy template, delivery-kid.html, that
+          # reads index.html and writes the card into its head (rabbithole:
+          # public/delivery-kid.html). It asks nothing of anyone, so it is
+          # served to everyone, not only to link-preview readers. Until a
+          # build with that file is deployed, try_files falls through to
+          # index.html, which has nothing for `templates` to do.
           @deliveries_door path /delivery-kid /delivery-kid/
           handle @deliveries_door {
               root * /var/www/rabbithole/dist
-              rewrite * /index.html
+              try_files /delivery-kid.html /index.html
+              templates
               file_server
           }
 

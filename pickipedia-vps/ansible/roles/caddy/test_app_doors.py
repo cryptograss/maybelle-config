@@ -28,6 +28,7 @@ ROLE = Path(__file__).parent
 REPO = ROLE.parents[3]
 APP = 'the app, as built'
 CARD = "the app's card template, as built"
+DELIVERIES_CARD = "the deliveries' card template, as built"
 
 
 def caddy_binary(version):
@@ -60,6 +61,7 @@ def host(tmp_path_factory):
     dist.mkdir()
     (dist / 'index.html').write_text(APP)
     (dist / 'rabbithole.html').write_text(CARD)
+    (dist / 'delivery-kid.html').write_text(DELIVERIES_CARD)
     (dist / 'assets').mkdir()
     (dist / 'assets' / 'main.js').write_text('a file of the app')
     site, nobody = free_port(), free_port()
@@ -110,8 +112,10 @@ def ask(host, path, agent=None):
     '/delivery-kid?track=QmS3QEZFa1c7',
 ])
 def test_the_deliveries_door_is_the_app_at_its_own_address(host, path):
-    # The app itself, and no redirect: the address stays as typed.
-    assert ask(host, path) == (200, None, APP)
+    # The app itself, by its card template, which writes the deliveries' card into the app's head (Skyler,
+    # #other-web, 16 Dec 2026), and no redirect: the address stays as typed.
+    assert ask(host, path) == (200, None, DELIVERIES_CARD)
+
 
 
 @pytest.mark.parametrize('path', [
@@ -147,6 +151,12 @@ PEOPLE = [
     'Mozilla/5.0 (X11; Ubuntu; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0',
     'Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Brave Chrome/131.0 Mobile Safari/537.36',
 ]
+
+
+@pytest.mark.parametrize('agent', READERS + PEOPLE)
+def test_the_deliveries_card_is_everyones(host, agent):
+    # It asks nothing of anyone, so a person waits on nothing for it, and a reader of link previews sees it.
+    assert ask(host, '/delivery-kid', agent) == (200, None, DELIVERIES_CARD)
 
 
 @pytest.mark.parametrize('agent', READERS)
