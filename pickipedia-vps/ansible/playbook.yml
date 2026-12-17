@@ -121,6 +121,7 @@
         goaccess_site: pickipedia
         goaccess_public_host: "{{ domain_name }}"
     - rabbithole-shell   # Static files served at /rabbithole/ same-origin with wiki
+    - rabbithole-together  # A shared rabbithole's relay, at /together/; after rabbithole-shell, whose checkout it runs
     - mediawiki
 
   post_tasks:

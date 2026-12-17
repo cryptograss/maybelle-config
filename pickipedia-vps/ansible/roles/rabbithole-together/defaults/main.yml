@@ -1,0 +1,8 @@
+---
+# Where the relay's code is kept, root's: copied from Rabbithole's checkout, which is the caddy user's.
+together_dir: /usr/local/lib/rabbithole-together
+# The most threads it may have: one for each listener's stream, and one for each post while it lands.
+together_tasks_max: 512
+# The most memory it may hold: each room keeps its newest post (64 KB at most), and the relay forgets a room after
+# a day with nobody in it.
+together_memory_max: 256M

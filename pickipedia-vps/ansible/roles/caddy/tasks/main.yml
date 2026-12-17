@@ -77,7 +77,10 @@
           # matches, so /index.php/Special:... is caught too; Caddy matches
           # paths unescaped and without regard to case. skip_log, the older
           # spelling, which every Caddy 2 from 2.5 takes.
-          @token_in_path path *Special:ConfirmEmail/* *Special:InvalidateEmail/*
+          #
+          # A shared rabbithole's room is one too (/together/<room>, below):
+          # whoever has its name is in it, and moves its music.
+          @token_in_path path *Special:ConfirmEmail/* *Special:InvalidateEmail/* /together/*
           skip_log @token_in_path
 
           # The traffic dashboard, public: its page, and the WebSocket that
@@ -208,6 +211,19 @@
               file_server
           }
 
+          # A shared rabbithole's relay (Justin, #connectome, 17 Dec 2026,
+          # 01:23Z: "I want "Share this rabbithole", and then it will sync
+          # with another listener"): Rabbithole's server/together.py, which
+          # the rabbithole-together role runs. A listener posts where their
+          # rabbithole stands to /together/<room>, and hears everyone's on
+          # /together/<room>/events, Server-Sent Events on a response that
+          # stays open. Caddy passes each event on as it comes, as it does
+          # for any text/event-stream; the path is passed whole, since the
+          # relay reads the room from it. Until the relay runs, this is 502.
+          handle /together/* {
+              reverse_proxy 127.0.0.1:{{ together_port }}
+          }
+
           handle {
               reverse_proxy 127.0.0.1:8080
           }
@@ -220,8 +236,14 @@
               -Server
           }
 
-          # Compression
-          encode gzip zstd
+          # Compression, for everything but the relay's streams. Caddy 2.11.7
+          # gzips an event stream and flushes each event, but this box runs
+          # whichever Caddy was installed first (an installed one is left
+          # be, above), so the events go out as they are: nothing for any
+          # version to hold back. An event is one listener's post, a
+          # kilobyte or a few.
+          @compressible not path /together/*
+          encode @compressible gzip zstd
 
           # Handle www redirect
           @www host {{ www_domain }}
