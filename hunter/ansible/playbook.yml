@@ -61,6 +61,10 @@
       include_role:
         name: recovery
 
+    - name: Kernel TLS off (CVE-2026-145930)
+      include_role:
+        name: no-ktls
+
     - name: SSH by key only
       include_role:
         name: ssh-keys-only
