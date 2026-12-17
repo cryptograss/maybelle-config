@@ -1250,6 +1250,12 @@
           # Whirly's own database (booking: contacts, deal terms, lodging), on the same Postgres, as the
           # same user; previews get no CONNECT on it. Made below, before the migrations.
           WHIRLY_DB_NAME=magenta_whirly
+          {% if whirly_openrouter_api_key | default(model_openrouter_api_key | default('')) %}
+          # Whirly's paste-a-contact box (memory-lane whirly/reading.py): a small model (Claude Haiku,
+          # through OpenRouter) reads what's pasted about someone into a contact form a person then saves.
+          # whirly_openrouter_api_key, or else the agents' model_openrouter_api_key. Unset: plain reading.
+          WHIRLY_MODEL_KEY={{ whirly_openrouter_api_key | default(model_openrouter_api_key | default('')) }}
+          {% endif %}
           {% if ALCHEMY_API_KEY | default('') %}
           # The chain head's second node (chain-head, below): asked when the public one doesn't answer.
           ETH_RPC_FALLBACK_URL=https://eth-mainnet.g.alchemy.com/v2/{{ ALCHEMY_API_KEY }}
