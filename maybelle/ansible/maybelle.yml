@@ -1390,6 +1390,20 @@
         mode: '0600'
       register: memory_lane_env
 
+    # Whirly's own mailbox at Fastmail (memory-lane whirly/jmap.py; Justin, #interfaces.other-web, 17 Dec 2026):
+    # the `whirly` user's JMAP API token, which reads and sends that user's mail alone (booking@, media@, and
+    # anything@booking. or @media.justinholmes.com), never Justin's. Its own file, read only by the two containers
+    # that use it (memory-lane, to send and to list the From addresses; whirly-mail, to read), not by mcp-server
+    # or chain-head. Not in the vault: an empty value, and Whirly's mail page says mail is off.
+    - name: Whirly's mail token
+      copy:
+        dest: /mnt/persist/magenta/magenta-source/memory-lane/.env.whirly
+        content: |
+          WHIRLY_JMAP_TOKEN={{ whirly_jmap_token | default('') }}
+        mode: '0600'
+      no_log: true
+      register: whirly_mail_env
+
     - name: Create docker network for memory lane
       docker_network:
         name: memory-lane-net
@@ -1461,7 +1475,9 @@
                 context: .
                 dockerfile: Dockerfile.services
               container_name: memory-lane
-              env_file: .env
+              env_file:
+                - .env
+                - .env.whirly
               environment:
                 - DJANGO_SETTINGS_MODULE=memory_viewer.settings
                 - MEMORY_LANE_CACHE_DIR=/var/cache/memory-lane
@@ -1517,6 +1533,23 @@
               restart: unless-stopped
               command: python manage.py watch_head
 
+            # Whirly's mailbox, read as mail arrives (memory-lane whirly/management/commands/whirly_mail.py):
+            # what changed since it last looked, then Fastmail's event source until something else does.
+            whirly-mail:
+              build:
+                context: .
+                dockerfile: Dockerfile.services
+              container_name: whirly-mail
+              env_file:
+                - .env
+                - .env.whirly
+              environment:
+                - DJANGO_SETTINGS_MODULE=memory_viewer.settings
+              networks:
+                - memory-lane-net
+              restart: unless-stopped
+              command: python manage.py whirly_mail
+
             scrubber:
               build:
                 context: ./scrubber
@@ -1565,7 +1598,7 @@
           - docker-compose.maybelle.yml
         build: always
         state: present
-        recreate: "{{ 'always' if (memory_lane_source.changed or memory_lane_env.changed or memory_lane_compose.changed or mood_allowed_signers.changed or mood_wiki_names.changed or memory_lane_merge_key_file.changed or (rebuild_images | default(false) | bool)) else 'auto' }}"
+        recreate: "{{ 'always' if (memory_lane_source.changed or memory_lane_env.changed or whirly_mail_env.changed or memory_lane_compose.changed or mood_allowed_signers.changed or mood_wiki_names.changed or memory_lane_merge_key_file.changed or (rebuild_images | default(false) | bool)) else 'auto' }}"
 
     # Inject secrets into scrubber container (from temp file created by chapter-1.sh)
     - name: Check if scrubber secrets temp file exists
