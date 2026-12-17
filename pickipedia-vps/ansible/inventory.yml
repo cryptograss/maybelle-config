@@ -100,6 +100,12 @@ all:
     # firehose sat broken for days with a ModuleNotFoundError nobody read.
     status_dir: /var/www/pickipedia-status
 
+    # Where a shared rabbithole's relay listens, on this box only: the
+    # rabbithole-together role runs it there, and the caddy role hands it
+    # https://{{ domain_name }}/together/. Two things have to agree on it,
+    # so it is said once.
+    together_port: 8765
+
     # MediaWiki version
     mediawiki_version: "1.43.6"
 

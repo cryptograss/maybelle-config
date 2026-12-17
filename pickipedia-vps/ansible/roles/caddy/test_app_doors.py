@@ -5,18 +5,25 @@
 the role's own ("Create Caddyfile"), filled in as ansible fills it and run by the Caddy the role installs
 (caddy_version): the questions go to a running Caddy, as a browser's would.
 
+/together/ is the relay a shared rabbithole talks through (Justin, #connectome, 17 Dec 2026: "I want "Share
+this rabbithole""): its events have to come through as they're sent, and its rooms' names never reach the
+log, which the public dashboard reads.
+
     python -m pytest -q pickipedia-vps/ansible/roles/caddy/test_app_doors.py
 
 Three things in it are this machine's and not the box's, each swapped for a stand-in after checking it is
 there to swap: the app's build (/var/www/rabbithole/dist, here a folder with an index.html that says so),
 the wiki's container (127.0.0.1:8080, here a port nobody listens on, so what is handed to the wiki answers
-502), and the log's folder. Caddy itself comes as delivery-kid's front-page test fetches it.
+502), and the log's folder. The relay is a stand-in too, at the port the Caddyfile is filled in with. Caddy
+itself comes as delivery-kid's front-page test fetches it.
 """
 import http.client
+import http.server
 import importlib.util
 import os
 import socket
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -29,6 +36,10 @@ REPO = ROLE.parents[3]
 APP = 'the app, as built'
 CARD = "the app's card template, as built"
 DELIVERIES_CARD = "the deliveries' card template, as built"
+# A file of the app past Caddy's minimum_length for compression (512 bytes).
+BIG = 'a file of the app, long enough to be worth squeezing. ' * 40
+# What a browser's EventSource says it takes.
+BROWSERS_ENCODINGS = 'gzip, deflate, br, zstd'
 
 
 def caddy_binary(version):
@@ -50,13 +61,62 @@ def swap(text, was, now, least=1):
     return text.replace(was, now)
 
 
+class StandIn(http.server.BaseHTTPRequestHandler):
+    """The relay as Caddy meets it (rabbithole: server/together.py). A post lands, 204. A room's events are a
+    response that stays open: one event at once, the next only when the test lets it go, then the end."""
+
+    def log_message(self, *args):
+        pass
+
+    def do_POST(self):
+        self.server.posts.append((self.path, self.rfile.read(int(self.headers.get('Content-Length') or 0))))
+        self.send_response(204)
+        self.end_headers()
+
+    def do_GET(self):
+        if not self.path.endswith('/events'):
+            self.send_response(404)
+            self.send_header('Content-Length', '12')
+            self.end_headers()
+            self.wfile.write(b'no such room')
+            return
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/event-stream')
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(b'data: {"seq":1}\n\n')
+        self.wfile.flush()
+        self.server.later.wait(15)
+        self.wfile.write(b'data: {"seq":2}\n\n')
+        self.wfile.flush()
+
+
 @pytest.fixture(scope='module')
-def host(tmp_path_factory):
+def relay():
+    """The stand-in relay, listening where the Caddyfile is filled in to find it: .port, and .posts as it got them."""
+    server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), StandIn)
+    server.daemon_threads = True
+    server.posts, server.later = [], threading.Event()
+    server.port = server.server_address[1]
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield server
+    server.later.set()
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture(scope='module')
+def where(tmp_path_factory):
+    """The folder the site runs from: its Caddyfile, the app's build, and the log Caddy writes (log/)."""
+    return tmp_path_factory.mktemp('caddy')
+
+
+@pytest.fixture(scope='module')
+def host(where, relay):
     """The role's Caddy site, running here: 'host:port' of what is pickipedia.xyz there."""
     version = yaml.safe_load((ROLE / 'defaults/main.yml').read_text())['caddy_version']
     caddy = caddy_binary(version)
     task = next(t for t in yaml.safe_load((ROLE / 'tasks/main.yml').read_text()) if t.get('name') == 'Create Caddyfile')
-    where = tmp_path_factory.mktemp('caddy')
     dist = where / 'dist'
     dist.mkdir()
     (dist / 'index.html').write_text(APP)
@@ -64,11 +124,12 @@ def host(tmp_path_factory):
     (dist / 'delivery-kid.html').write_text(DELIVERIES_CARD)
     (dist / 'assets').mkdir()
     (dist / 'assets' / 'main.js').write_text('a file of the app')
+    (dist / 'assets' / 'big.js').write_text(BIG)
     site, nobody = free_port(), free_port()
     # The names become plain-http addresses on this machine, so Caddy asks nobody for a certificate.
     said = dict(domain_name=f'http://127.0.0.1:{site}', www_domain=f'http://localhost:{site}', alias_domains=[],
                 mediawiki_root=str(where / 'wiki'), sitemap_dir=str(where / 'sitemap'), status_dir=str(where / 'status'),
-                firehose_dir=str(where / 'firehose'), firehose_file='firehose.xml')
+                firehose_dir=str(where / 'firehose'), firehose_file='firehose.xml', together_port=relay.port)
     caddyfile = jinja2.Environment(undefined=jinja2.StrictUndefined).from_string(task['copy']['content']).render(said)
     caddyfile = swap(caddyfile, '/var/www/rabbithole/dist', str(dist), least=3)
     caddyfile = swap(caddyfile, '127.0.0.1:8080', f'127.0.0.1:{nobody}')
@@ -198,6 +259,79 @@ def test_a_reader_asking_the_wiki_still_reaches_the_wiki(host):
     '/wiki/Delivery-kid',
 ])
 def test_everything_else_is_still_the_wikis(host, path):
+    # Nobody listens where the wiki's container would be, so what is handed to it answers 502.
+    status, location, _ = ask(host, path)
+    assert (status, location) == (502, None)
+
+
+def test_a_shared_rabbithole_hears_each_event_as_it_is_sent(host, relay):
+    # Asked as a browser's EventSource asks, saying it takes gzip: the events go out as they are, each the moment
+    # the relay sends it. The first is read while the relay still holds the stream open, so a Caddy that buffered
+    # the stream, or a compressor that held it, would leave this waiting until the socket's timeout.
+    relay.later.clear()
+    conn = http.client.HTTPConnection(host, timeout=5)
+    try:
+        conn.request('GET', '/together/abc234def/events',
+                     headers={'Accept': 'text/event-stream', 'Accept-Encoding': BROWSERS_ENCODINGS})
+        answer = conn.getresponse()
+        assert (answer.status, answer.getheader('Content-Type'), answer.getheader('Content-Encoding')) == \
+            (200, 'text/event-stream', None)
+        assert [answer.readline(), answer.readline()] == [b'data: {"seq":1}\n', b'\n']
+        relay.later.set()
+        assert [answer.readline(), answer.readline()] == [b'data: {"seq":2}\n', b'\n']
+    finally:
+        relay.later.set()
+        conn.close()
+
+
+def test_a_post_reaches_the_relay_with_its_room_in_the_path(host, relay):
+    # handle, not handle_path: the relay reads the room from the path, so it must get the path whole.
+    conn = http.client.HTTPConnection(host, timeout=5)
+    try:
+        conn.request('POST', '/together/abc234def', body=b'{"seq":3,"by":"q"}',
+                     headers={'Content-Type': 'application/json'})
+        assert conn.getresponse().status == 204
+    finally:
+        conn.close()
+    assert ('/together/abc234def', b'{"seq":3,"by":"q"}') in relay.posts
+
+
+def test_a_rooms_name_never_reaches_the_log(host, where):
+    # Whoever has a room's name is in the room and moves its music, and the log is what the public dashboard
+    # reads. Asked once at the relay and once at the app; the app's line shows the log is being written at all.
+    conn = http.client.HTTPConnection(host, timeout=5)
+    try:
+        conn.request('POST', '/together/secretroom7', body=b'{"seq":1,"by":"q"}',
+                     headers={'Content-Type': 'application/json'})
+        conn.getresponse().read()
+    finally:
+        conn.close()
+    ask(host, '/together/secretroom7/nothing')
+    ask(host, '/rabbithole/?written')
+    log = where / 'log' / 'pickipedia-access.log'
+    for _ in range(50):
+        if log.exists() and '/rabbithole/?written' in log.read_text():
+            break
+        time.sleep(0.1)
+    written = log.read_text()
+    assert '/rabbithole/?written' in written
+    assert 'secretroom7' not in written
+
+
+def test_everything_else_is_still_compressed(host):
+    # The relay's streams are left out of compression, and only they are.
+    conn = http.client.HTTPConnection(host, timeout=5)
+    try:
+        conn.request('GET', '/rabbithole/assets/big.js', headers={'Accept-Encoding': BROWSERS_ENCODINGS})
+        answer = conn.getresponse()
+        answer.read()
+        assert answer.getheader('Content-Encoding') in ('gzip', 'zstd')
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize('path', ['/together', '/togetherness', '/wiki/Together'])
+def test_only_the_relays_own_paths_are_the_relays(host, path):
     # Nobody listens where the wiki's container would be, so what is handed to it answers 502.
     status, location, _ = ask(host, path)
     assert (status, location) == (502, None)

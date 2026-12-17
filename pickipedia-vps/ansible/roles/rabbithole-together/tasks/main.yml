@@ -1,0 +1,69 @@
+---
+# A shared rabbithole's relay (Justin, #connectome, 17 Dec 2026, 01:23Z: "We need multiplayer capabilities. I want
+# "Share this rabbithole", and then it will sync with another listener - the procession of songs will stay
+# consistent, and any change that any of them makes (chase to here, etc) will reflect on everyone else's").
+#
+# It's Rabbithole's own server/together.py, from the checkout the rabbithole-shell role keeps, so the relay and the
+# app that talks to it always come from the same commit. It only carries posts: each listener posts where their
+# rabbithole stands to /together/<room>, and hears everyone's on /together/<room>/events (Server-Sent Events).
+# Nothing is kept on disk. Caddy hands it /together/ (the caddy role), so the app finds it on its own origin.
+#
+# Until Rabbithole's main carries server/together.py (rabbithole:blu/together), the unit is written and nothing
+# runs; the first deploy after that starts it.
+
+- name: Is the relay in Rabbithole's checkout yet?
+  ansible.builtin.stat:
+    path: /var/www/rabbithole/server/together.py
+  register: together_source
+
+- name: The relay's folder
+  ansible.builtin.file:
+    path: "{{ together_dir }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+# Copied, not run where it lies: the checkout is the caddy user's, and what runs as a service is root's to
+# change. The copy changes only when the relay's code does, and only then is the relay restarted. A restart
+# forgets every room; each listener's EventSource comes back by itself, and the room stands again at the next
+# thing anyone in it does.
+- name: The relay, from Rabbithole's checkout
+  ansible.builtin.copy:
+    src: /var/www/rabbithole/server/together.py
+    remote_src: true
+    dest: "{{ together_dir }}/together.py"
+    owner: root
+    group: root
+    mode: '0644'
+  when: together_source.stat.exists
+  register: together_code
+
+- name: The relay as a service
+  ansible.builtin.template:
+    src: rabbithole-together.service.j2
+    dest: /etc/systemd/system/rabbithole-together.service
+    mode: '0644'
+  register: together_unit
+
+# Always reloaded: the first deploy that has the relay to run may come after the one that wrote its unit.
+- name: The relay running
+  ansible.builtin.systemd:
+    name: rabbithole-together
+    daemon_reload: true
+    state: "{{ 'restarted' if (together_code.changed or together_unit.changed) else 'started' }}"
+    enabled: yes
+  when: together_source.stat.exists
+
+# Asked here, so a relay that won't start fails the deploy by name rather than leaving the share button making rooms
+# nobody can reach. A path that is no room, so asking makes none: the relay answers 404 "no such room".
+- name: The relay answers
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ together_port }}/together/"
+    status_code: 404
+    return_content: true
+  register: together_answer
+  until: together_answer.status == 404 and 'no such room' in together_answer.content
+  retries: 10
+  delay: 1
+  when: together_source.stat.exists
