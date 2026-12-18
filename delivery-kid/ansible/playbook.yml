@@ -490,6 +490,8 @@
                   reverse_proxy /staging/* localhost:3001
                   reverse_proxy /peaks/* localhost:3001
                   reverse_proxy /download/* localhost:3001
+                  # How long each Rabbithole play took to be heard (app/routes/plays.py; Justin, #rabbithole, 18 Dec 2026).
+                  reverse_proxy /plays* localhost:3001
                   # The front page is Rabbithole's now (rabbithole src/deliveries; Justin, #rabbithole,
                   # 15 Dec 2026: come in by delivery-kid and "end up in exactly the same state as if you
                   # had played it through rabbithole/bacon"). The addresses this host gave out from 11 to
@@ -513,6 +515,9 @@
           }
 
           {{ ipfs_gateway_domain }}, {{ legacy_ipfs_gateway_domain }} {
+              # Lets a page on another origin read how long a file took to come (its Resource Timing:
+              # connect, TLS, first byte), which Rabbithole's play reports carry (app/routes/plays.py).
+              header Timing-Allow-Origin "*"
               reverse_proxy localhost:8080
           }
 
