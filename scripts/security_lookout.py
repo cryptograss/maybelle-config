@@ -58,12 +58,15 @@ import socket
 import ssl
 import subprocess
 import sys
+import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 
 UA = 'security-lookout/1'
+RETRY_AFTER = 3   # seconds before the one second try of a source that didn't answer (Ubuntu's timed out twice, 19 Dec)
 NOW = dt.datetime.now(dt.timezone.utc)
 
 # --- what we run, that no lockfile says -------------------------------------------------------------------
@@ -137,6 +140,7 @@ PORTS = sorted({21, 22, 23, 25, 53, 80, 110, 111, 143, 443, 445, 587, 873, 993, 
                 5555, 5900, 6379, 6881, 7890, 8000, 8001, 8080, 8081, 8090, 8443, 8800, 8888, 8890, 9000, 9090,
                 9200, 9418, 11211, 15060, 15433, 18080, 27017, 50000, 51413})
 SSH_ALSO = [('maybelle', 2222)]   # sshds besides each box's own: githouse's
+SSH_PROBE_AS = 'root'             # a name every sshd of ours knows: see ssh_methods
 # What a stranger is told. (what, url, the status it should have)
 STRANGER = [
     ("Jenkins's script console refuses a stranger", 'https://maybelle.pickipedia.xyz/script', 403),
@@ -161,6 +165,7 @@ HEAD_API = 'https://magenta.pickipedia.xyz/api/moods/live/'
 BLOCKED_MODULES = ('tls', 'bonding')   # shared/ansible/roles/no-ktls (CVE-2026-145930): loaded means the block isn't on
 SOCK_HOLDERS = {'emergent-magent'}     # the one container meant to hold docker.sock (hunter)
 UBUNTU = 'noble'
+PENDING_DAYS = 10   # how far behind the window a notice is still held against the box's packages
 
 SEVERITY = {'MALWARE': 5, 'CRITICAL': 4, 'HIGH': 3, 'MODERATE': 2, 'MEDIUM': 2, 'LOW': 1}
 NAMES = {5: 'malware', 4: 'critical', 3: 'high', 2: 'moderate', 1: 'low', 0: 'unrated'}
@@ -175,7 +180,9 @@ class Report:
         self.sections, self.failed, self.flags = {}, 0, 0
 
     def _add(self, section, mark, text):
-        self.sections.setdefault(section, []).append(f'{mark} {text}')
+        # Every line passes plain() on its way out, whatever it was built from: a field nobody thought to
+        # clean (an id, a version, a status) still can't carry a character that hides.
+        self.sections.setdefault(section, []).append(f'{mark} {plain(text)[:700]}')
 
     def flag(self, section, text):
         self.flags += 1
@@ -199,13 +206,33 @@ class Report:
         return '\n'.join(out)
 
 
+def plain(text):
+    """Text with nothing in it that can't be seen. Decided by what a character is, not by a list of the ones
+    someone thought of (re, #security, 19 Dec 2026: the list this replaced let through the Unicode tag
+    characters, U+E0000-E007F, which are the usual way to hide an instruction in a line that looks blank,
+    and the bidi isolates). Every control, format, private-use, surrogate and unassigned character (the C
+    categories: the tags, the isolates and overrides, zero-widths, the soft hyphen, the BOM, Escape), every
+    line and paragraph separator, and every variation selector (which can carry hidden bytes too) becomes
+    a space; every other kind of space becomes a plain one."""
+    out = []
+    for c in str(text):
+        cat = unicodedata.category(c)
+        hidden = cat[0] in 'CZ' or 0xFE00 <= ord(c) <= 0xFE0F or 0xE0100 <= ord(c) <= 0xE01EF
+        out.append(' ' if hidden else c)
+    return re.sub(r' +', ' ', ''.join(out)).strip()
+
+
 def clean(text, n=140):
-    """One line of an outside source's words: no markup, no control characters, no room to run on."""
-    text = html.unescape(re.sub(r'<[^>]*>', ' ', text or ''))
-    text = re.sub(r'[\x00-\x1f\x7f-\x9f​-‏ - ]', ' ', text)
-    text = re.sub(r'\s+', ' ', text).strip()
+    """One line of an outside source's words: no markup, nothing unseen, no room to run on."""
+    text = plain(html.unescape(re.sub(r'<[^>]*>', ' ', text or '')))
     return text if len(text) <= n else text[:n - 1].rstrip() + '…'
 
+
+def token(value, n=60):
+    """A field that should be an id, a version, a date or a status, from a source that isn't us: kept only if
+    it is made of what those are made of. Anything else in it shows as a ?, so a sentence can't ride in where
+    a version belongs (before the |, where a reader takes the words for the lookout's own)."""
+    return re.sub(r'[^A-Za-z0-9._:+~@/-]', '?', plain('' if value is None else value))[:n]
 
 def watched(text):
     """Which of the things we run a line of text names."""
@@ -217,8 +244,18 @@ def watched(text):
 def fetch(url, data=None, headers=None, timeout=40, method=None):
     req = urllib.request.Request(url, data=data, method=method,
                                  headers={'User-Agent': UA, 'Accept': 'application/json, */*', **(headers or {})})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+    for attempt in (1, 2):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except urllib.error.HTTPError as e:
+            if e.code not in (429, 502, 503, 504) or attempt == 2:
+                raise      # the source answered, and that is its answer (a gateway's shrug is not one, once)
+            time.sleep(RETRY_AFTER)
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt == 2:
+                raise      # twice silent: FAILED, said by whoever asked
+            time.sleep(RETRY_AFTER)
 
 
 def fetch_json(url, body=None, **kw):
@@ -373,11 +410,20 @@ def newest_allowed(spec, versions):
 
 def dpkg_installed(status):
     """{package: version} for what /var/lib/dpkg/status has as installed."""
+    return {name: version for name, (version, _) in _dpkg(status).items()}
+
+
+def dpkg_sources(status):
+    """{package: the source package it was built from} for the same: its own name where dpkg names none."""
+    return {name: source for name, (_, source) in _dpkg(status).items()}
+
+
+def _dpkg(status):
     out = {}
     for block in status.split('\n\n'):
-        fields = dict(m.groups() for m in re.finditer(r'^(Package|Status|Version): (.*)$', block, re.M))
+        fields = dict(m.groups() for m in re.finditer(r'^(Package|Status|Version|Source): (.*)$', block, re.M))
         if fields.get('Status') == 'install ok installed' and 'Version' in fields:
-            out[fields['Package']] = fields['Version']
+            out[fields['Package']] = (fields['Version'], fields.get('Source', fields['Package']).split()[0])
     return out
 
 
@@ -535,12 +581,13 @@ def advisories(ids, records):
     for members in groups.values():
         recs = [records[m] for m in sorted(members)]
         names = sorted({n for r in recs for n in [r['id'], *(r.get('aliases') or [])]})
+        names = sorted({token(n) for n in names})
         out.append({
             'id': next((n for n in names if n.startswith('MAL-')), None) or next(
                 (n for n in names if n.startswith('GHSA-')), names[0]),
-            'cves': [n for n in names if n.startswith('CVE-')],
+            'cves': [n for n in names if re.fullmatch(r'CVE-\d{4}-\d{4,}', n)],
             'severity': max(severity_of(r) for r in recs),
-            'published': min((r.get('published') or '9999') for r in recs)[:10],
+            'published': token(min((r.get('published') or '9999') for r in recs)[:10]),
             'summary': next((r['summary'] for r in recs if r.get('summary')), ''),
             'records': recs,
         })
@@ -566,7 +613,7 @@ def report_osv(rep, section, label, packages, since, kev, cache, show=6):
 
     def line(adv, key):
         e, n, v = key
-        fixes = sorted({f for r in adv['records'] for f in fixed_in(r, n, v)}, key=version_tuple)
+        fixes = sorted({token(f, 30) for r in adv['records'] for f in fixed_in(r, n, v)}, key=version_tuple)
         return (f'{adv["id"]} {NAMES[adv["severity"]]} {n}@{v}' + (' (build tool)' if dev_of[key] else '')
                 + (f', fixed in {", ".join(fixes[:3])}' if fixes else ', no fix listed')
                 + (f' [{" ".join(adv["cves"][:2])}]' if adv['cves'] else '')
@@ -663,7 +710,13 @@ def eol_line(product, ours):
                 best = c
     if best is None:
         return None
-    return str(best['cycle']), str(best.get('latest') or ''), str(best.get('latestReleaseDate') or ''), best.get('eol')
+    eol = best.get('eol')
+    eol = eol if isinstance(eol, bool) or eol is None else token(eol, 10)
+    if isinstance(eol, str) and not re.fullmatch(r'\d{4}-\d\d-\d\d', eol):
+        raise ValueError(f'endoflife.date gave {product} an end of life that is not a date')
+    when = token(best.get('latestReleaseDate') or '', 10)
+    return (token(best['cycle'], 20), token(best.get('latest') or '', 30),
+            when if re.fullmatch(r'\d{4}-\d\d-\d\d', when) else '', eol)
 
 
 def say_platform(rep, what, ours, product, today=None):
@@ -723,19 +776,23 @@ def section_platform(rep, repos, since, kev, cache, box, use_docker):
             jenkins = r.headers.get('X-Jenkins') or ''
         if not jenkins:
             raise ValueError('no X-Jenkins header')
+        jenkins = token(jenkins, 20)
         say_platform(rep, 'Jenkins (running)', jenkins, 'jenkins')
         centre = fetch_json('https://updates.jenkins.io/current/update-center.actual.json', timeout=90)
         for w in centre.get('warnings') or []:
             if w.get('type') == 'core' and any(re.fullmatch(v.get('pattern', '$^'), jenkins) for v in w.get('versions') or []):
-                rep.flag(S, f'Jenkins {jenkins}: its update centre warns: {clean(w.get("message"), 120)} {w.get("url", "")}')
+                url = str(w.get('url') or '')
+                rep.flag(S, f'Jenkins {jenkins}: its update centre warns: '
+                         + (url if re.fullmatch(r'https://www\.jenkins\.io/[A-Za-z0-9/._-]+', url) else '(no link)')
+                         + f' | {clean(w.get("message"), 120)}')
     except Exception as e:
         rep.fail(S, 'Jenkins', e)
     try:
         info = fetch_json(WIKI_API + '?action=query&meta=siteinfo&siprop=general%7Cextensions&format=json')['query']
         general = info['general']
-        say_platform(rep, 'MediaWiki (running)', general['generator'].split()[-1], 'mediawiki')
-        say_platform(rep, 'PHP (running, under the wiki)', general['phpversion'], 'php')
-        mapped = [('Packagist', WIKI_PACKAGES[x['name']], x['version'].split()[0], False)
+        say_platform(rep, 'MediaWiki (running)', token(general['generator'].split()[-1], 20), 'mediawiki')
+        say_platform(rep, 'PHP (running, under the wiki)', token(general['phpversion'], 20), 'php')
+        mapped = [('Packagist', WIKI_PACKAGES[x['name']], token(x['version'].split()[0], 30), False)
                   for x in info['extensions'] if x.get('name') in WIKI_PACKAGES and x.get('version')]
         report_osv(rep, S, "the running wiki's extensions that OSV knows", mapped, since, kev, cache)
     except Exception as e:
@@ -746,18 +803,19 @@ def section_platform(rep, repos, since, kev, cache, box, use_docker):
         lp = fetch_json('https://api.launchpad.net/1.0/ubuntu/+archive/primary?ws.op=getPublishedSources&source_name='
                         f'openssh&distro_series=https://api.launchpad.net/1.0/ubuntu/{UBUNTU}&status=Published&exact_match=true')
         vs = [e['source_package_version'] for e in lp['entries'] if e['pocket'] in ('Security', 'Updates', 'Release')]
-        newest['Ubuntu'] = deb_max(vs)
+        newest['Ubuntu'] = token(deb_max(vs))
     except Exception as e:
         rep.fail(S, "Launchpad, for noble's openssh", e)
     for name, port in [(b, 22) for b in BOXES] + SSH_ALSO:
         try:
             banner = read_banner(BOXES[name][0], port)
             distro, pkg = banner_package(banner)
+            pkg = token(pkg) if pkg else pkg
             if distro == 'Debian' and 'Debian' not in newest:
                 rel = {'deb12': 'bookworm', 'deb13': 'trixie'}.get((re.search(r'deb\d+', pkg) or [''])[0])
                 mad = fetch_json(f'https://api.ftp-master.debian.org/madison?package=openssh&s={rel},{rel}-security&f=json')
                 vs = [v for suites in mad[0]['openssh'].values() for v in suites]
-                newest['Debian'] = deb_max(vs)
+                newest['Debian'] = token(deb_max(vs))
             if distro in newest and deb_cmp(pkg, newest[distro]) < 0:
                 rep.flag(S, f'sshd on {name}:{port} is {pkg}, and {distro} has published {newest[distro]}: '
                          + ('unattended upgrades have stopped there, or sshd was never restarted' if port == 22
@@ -776,11 +834,12 @@ def section_platform(rep, repos, since, kev, cache, box, use_docker):
         sec = max((e for e in lp['entries'] if e['pocket'] in ('Security', 'Updates')),
                   key=lambda e: kernel_abi(e['source_package_version']))
         up = NOW - dt.timedelta(seconds=float(Path('/proc/uptime').read_text().split()[0]))
-        if kernel_abi(running)[:3] != kernel_abi(sec['source_package_version'])[:3]:
-            rep.note(S, f"{box}'s kernel is {running}: not noble's {sec['source_package_version']} line, so not compared")
-        elif kernel_abi(running) < kernel_abi(sec['source_package_version']):
-            rep.flag(S, f"{box} runs kernel {running}, up since {up:%Y-%m-%d}. noble's is {sec['source_package_version']}, "
-                     f"published {sec['date_published'][:10]}: it wants a reboot into the new one")
+        theirs = token(sec['source_package_version'])
+        if kernel_abi(running)[:3] != kernel_abi(theirs)[:3]:
+            rep.note(S, f"{box}'s kernel is {running}: not noble's {theirs} line, so not compared")
+        elif kernel_abi(running) < kernel_abi(theirs):
+            rep.flag(S, f"{box} runs kernel {running}, up since {up:%Y-%m-%d}. noble's is {theirs}, "
+                     f"published {token(sec['date_published'][:10])}: it wants a reboot into the new one")
         else:
             rep.ok(S, f"{box} runs kernel {running}, noble's newest; up since {up:%Y-%m-%d}")
         loaded = {line.split()[0] for line in Path('/proc/modules').read_text().splitlines() if line.strip()}
@@ -792,7 +851,8 @@ def section_platform(rep, repos, since, kev, cache, box, use_docker):
     if use_docker:
         try:
             server = docker_json('version', '--format', '{{json .Server}}')
-            parts = {c['Name'].lower(): c['Version'].lstrip('v') for c in server.get('Components') or []}
+            parts = {c['Name'].lower(): token(c['Version'].lstrip('v'), 30) for c in server.get('Components') or []}
+            server['Version'] = token(server['Version'], 30)
             say_platform(rep, f'Docker Engine on {box}', server['Version'], 'docker-engine')
             if parts.get('containerd'):
                 say_platform(rep, f'containerd on {box}', parts['containerd'], 'containerd')
@@ -815,22 +875,38 @@ def open_cves(items):
     return sorted(found)
 
 
-def usn_against(notices, installed, release=UBUNTU):
+def usn_against(notices, installed, release=UBUNTU, sources=None):
     """Each notice as {id, title, published, cves, here, pending, pro}: `here` is whether this box has any of
     the notice's packages at all; `pending` is [(package, have, fixed)] for those it has at less than the fix;
     `pro` is the same for fixes that only Ubuntu Pro's archives carry (esm-apps, esm-infra), which no
-    unattended upgrade will ever bring to a box without Pro."""
+    unattended upgrade will ever bring to a box without Pro.
+
+    A package counts only if the notice's is built from the source ours is (`sources`, from dpkg): gcc's
+    notice lists cpp-13-x86-64-linux-gnu at ...cross1, built from gcc-13-cross for other machines, and the
+    box's own, from gcc-13, was already at the fix. By name alone that read as a fix missing for a week."""
+    sources = sources or {}
     out = []
     for n in notices:
         pending, pro, here = [], [], False
-        for p in (n.get('release_packages') or {}).get(release) or []:
-            have = installed.get(p.get('name')) if not p.get('is_source') else None
+        listed = [p for p in (n.get('release_packages') or {}).get(release) or [] if not p.get('is_source')
+                  and (p.get('name') not in sources or not p.get('source_link')
+                       or str(p['source_link']).rstrip('/').rsplit('/', 1)[-1] == sources[p['name']])]
+        # A name listed twice is two builds of it (gcc's notice lists cpp-13-x86-64-linux-gnu natively and,
+        # as ...cross1, from the cross-compilers' source): the box needs the lower one, which is its own.
+        lowest = {}
+        for p in listed:
+            if p.get('name') not in lowest or deb_cmp(p['version'], lowest[p['name']]['version']) < 0:
+                lowest[p.get('name')] = p
+        for p in lowest.values():
+            have = installed.get(p.get('name'))
             if have:
                 here = True
                 if deb_cmp(have, p['version']) < 0:
-                    (pro if str(p.get('pocket', '')).startswith('esm') else pending).append((p['name'], have, p['version']))
-        out.append({'id': n['id'], 'title': n.get('title', ''), 'published': n.get('published', '')[:10],
-                    'cves': n.get('cves_ids') or [], 'here': here, 'pending': pending, 'pro': pro})
+                    (pro if str(p.get('pocket', '')).startswith('esm') else pending).append(
+                        (token(p['name']), have, token(p['version'])))
+        out.append({'id': token(n['id'], 20), 'title': n.get('title', ''), 'published': token(n.get('published', '')[:10]),
+                    'cves': [c for c in n.get('cves_ids') or [] if re.fullmatch(r'CVE-\d{4}-\d{4,}', str(c))],
+                    'here': here, 'pending': pending, 'pro': pro})
     return out
 
 
@@ -855,10 +931,11 @@ def have_fix(package, fixed, installed, running):
 
 def section_ubuntu(rep, since, kev, box, want_dpkg):
     S = 'ubuntu'
-    installed = {}
+    installed, sources = {}, {}
     if want_dpkg:
         try:
-            installed = dpkg_installed(host_dpkg())
+            status = host_dpkg()
+            installed, sources = dpkg_installed(status), dpkg_sources(status)
         except Exception as e:
             rep.fail(S, f"{box}'s package list", e)
     try:
@@ -890,7 +967,7 @@ def section_ubuntu(rep, since, kev, box, want_dpkg):
             for s in p.get('statuses') or []:
                 if s.get('release_codename') != UBUNTU or s.get('status') in ('DNE', 'not-affected'):
                     continue
-                state = f"{p['name']}: {s['status']}" + (f" {s['description']}" if s.get('description') else '')
+                state = f"{token(p['name'])}: {token(s['status'], 20)}" + (f" {token(s['description'])}" if s.get('description') else '')
                 if s.get('status') == 'released':
                     has = have_fix(p['name'], s.get('description') or '', installed, running)
                     missing = missing or has is False
@@ -899,24 +976,30 @@ def section_ubuntu(rep, since, kev, box, want_dpkg):
                               None: f' (not a package {box} has)'}[has]
                 states.append(state)
         (rep.flag if missing else rep.note)(
-            S, f"{cve} (on the to-do; Ubuntu's priority: {d.get('priority')}), in {UBUNTU}: "
+            S, f"{cve} (on the to-do; Ubuntu's priority: {token(d.get('priority'), 12)}), in {UBUNTU}: "
             + ('; '.join(states) or 'nothing of ours affected'))
-    # The notices in the window.
+    # The notices: what is new in the window, and, from further back, what this box still hasn't installed.
+    # (A notice doesn't stop mattering when it leaves the window: the first cut of this dropped a fix from
+    # sight on its third day, still not installed.)
+    back = (dt.date.fromisoformat(since) - dt.timedelta(days=PENDING_DAYS)).isoformat() if installed else since
     try:
         notices, offset = [], 0
-        while offset < 200:
+        while offset < 600:
             page = fetch_json(f'https://ubuntu.com/security/notices.json?release={UBUNTU}&limit=20&offset={offset}&order=newest')
             got = page.get('notices') or []
-            notices += [n for n in got if n.get('published', '')[:10] >= since]
-            if not got or got[-1].get('published', '')[:10] < since:
+            notices += [n for n in got if n.get('published', '')[:10] >= back]
+            if not got or got[-1].get('published', '')[:10] < back:
                 break
             offset += 20
-        results = usn_against(notices, installed)
-        pending = [r for r in results if r['pending']]
-        for r in results:
+        everything = usn_against(notices, installed, sources=sources)
+        results = [r for r in everything if r['published'] >= since]
+        pending = [r for r in everything if r['pending']]
+        for r in everything:
             uid, title, when, pend = r['id'], r['title'], r['published'], r['pending']
             exploited = sorted(set(r['cves']) & kev)
             kernel = 'kernel' in title.lower()
+            if when < since and not pend:
+                continue   # older than the window, and installed or not ours: said on its day
             if pend:
                 age = (NOW.date() - dt.date.fromisoformat(when)).days
                 (rep.flag if age >= 2 or exploited else rep.note)(
@@ -933,8 +1016,8 @@ def section_ubuntu(rep, since, kev, box, want_dpkg):
             elif not installed and watched(title):
                 rep.note(S, f'{uid} ({when}) | {clean(title, 80)}')
         if installed:
-            rep.ok(S, f'{len(results)} notices for {UBUNTU} since {since}; {len(pending)} with a package {box} has not yet '
-                   f'upgraded (unattended upgrades run daily: one from the last day is not late, an older one is)')
+            rep.ok(S, f'{len(results)} notices for {UBUNTU} since {since}; of all since {back}, {len(pending)} have a package '
+                   f'{box} has not yet upgraded (unattended upgrades run daily: one from the last day is not late, an older one is)')
         else:
             rep.note(S, f"{len(results)} notices for {UBUNTU} since {since}; not compared with any box's packages (no --host-dpkg)")
     except Exception as e:
@@ -957,11 +1040,11 @@ def section_kev(rep, catalogue, since):
         hit = watched(f"{v.get('vendorProject', '')} {v.get('product', '')}")
         if hit:
             ours += 1
-            rep.flag(S, f"{v['cveID']} joined the known-exploited list on {v['dateAdded']}, and names {', '.join(hit)}"
+            rep.flag(S, f"{token(v['cveID'], 24)} joined the known-exploited list on {token(v['dateAdded'], 10)}, and names {', '.join(hit)}"
                      f" | {clean(v.get('vendorProject'), 30)} {clean(v.get('product'), 50)}: {clean(v.get('shortDescription'), 140)}")
     if catalogue.get('vulnerabilities'):
         rep.ok(S, f'{len(added)} joined since {since}; {ours} name something we run '
-               f'(catalogue of {len(catalogue["vulnerabilities"])}, released {str(catalogue.get("dateReleased"))[:10]})')
+               f'(catalogue of {len(catalogue["vulnerabilities"])}, released {token(str(catalogue.get("dateReleased"))[:10])})')
 
 
 def oss_security_subjects(page):
@@ -1012,8 +1095,8 @@ def section_chatter(rep, since):
         news = [h for h in hits if SECURITY_WORDS.search(h.get('title') or '')]
         for h in sorted(news, key=lambda h: -h.get('points', 0)):
             hit = watched(h['title'])
-            rep.note(S, f"Hacker News, {h['points']} points" + (f', names {", ".join(hit)}' if hit else '')
-                     + f": https://news.ycombinator.com/item?id={h['objectID']} | {clean(h['title'], 120)}")
+            rep.note(S, f"Hacker News, {int(h['points'])} points" + (f', names {", ".join(hit)}' if hit else '')
+                     + f": https://news.ycombinator.com/item?id={int(h['objectID'])} | {clean(h['title'], 120)}")
         rep.ok(S, f'Hacker News: {len(hits)} stories over 100 points since {since}, {len(news)} of them security news')
     except Exception as e:
         rep.fail(S, 'Hacker News', e)
@@ -1024,10 +1107,16 @@ def addresses(name):
 
 
 def ssh_methods(host, port=22):
-    """What an sshd offers someone with no key: asked with no credentials at all."""
+    """What an sshd offers someone with no key: asked with no credentials at all, as root.
+
+    As root because it is a name every box has. Asked as an invented name, sshd logs "Invalid user", fail2ban
+    counts it, and three in ten minutes is a ban: on 18 Dec 2026 this probe, as `lookout-nobody`, got the
+    container it ran in banned from hunter's port 22 for a day, and then reported the door shut. For a name
+    that exists, a try with no method logs only "Connection closed by authenticating user", which fail2ban's
+    sshd filter does not count (both checked against OpenSSH 9.6p1 and fail2ban 1.0.2, noble's own)."""
     p = subprocess.run(['ssh', '-v', '-p', str(port), '-o', 'BatchMode=yes', '-o', 'PreferredAuthentications=none',
                         '-o', 'PubkeyAuthentication=no', '-o', 'StrictHostKeyChecking=no',
-                        '-o', 'UserKnownHostsFile=/dev/null', '-o', 'ConnectTimeout=10', f'lookout-nobody@{host}', 'true'],
+                        '-o', 'UserKnownHostsFile=/dev/null', '-o', 'ConnectTimeout=10', f'{SSH_PROBE_AS}@{host}', 'true'],
                        capture_output=True, text=True, timeout=40)
     m = re.search(r'Authentications that can continue: (\S+)', p.stderr)
     if not m:
@@ -1038,7 +1127,9 @@ def ssh_methods(host, port=22):
 def rdap(domain):
     d = fetch_json(f'https://rdap.org/domain/{domain}', timeout=40)
     events = {e.get('eventAction'): e.get('eventDate', '')[:10] for e in d.get('events') or []}
-    return events.get('expiration'), [s.lower() for s in d.get('status') or []]
+    expires = token(events.get('expiration') or '', 10)
+    return (expires if re.fullmatch(r'\d{4}-\d\d-\d\d', expires) else None,
+            [re.sub(r'[^a-z ]', '?', plain(s).lower())[:40] for s in d.get('status') or []])
 
 
 def trusted_names(repos):
@@ -1170,7 +1261,7 @@ def section_doors(rep, repos, use_docker, box):
                 strays[name] = sorted(where)
         if strays:
             rep.flag(S, f'{len(strays)} name{"s" if len(strays) > 1 else ""} under {domain} that deploy logic still trusts '
-                     f'point at addresses that are not ours ({", ".join(sorted({a for v in strays.values() for a in v})[:3])}): '
+                     f'point at addresses that are not ours ({", ".join(sorted({token(a, 45) for v in strays.values() for a in v})[:3])}): '
                      + ', '.join(sorted(strays)[:8]) + (' …' if len(strays) > 8 else ''))
     # Docker, on the box this runs on.
     if use_docker:
