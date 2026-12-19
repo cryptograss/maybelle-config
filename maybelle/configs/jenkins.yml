@@ -69,6 +69,7 @@ jobs:
   - file: /var/jenkins_home/jobs/arthel-fetch-pinata-data.groovy
   - file: /var/jenkins_home/jobs/magenta-memory-uptime.groovy
   - file: /var/jenkins_home/jobs/branch-tests.groovy
+  - file: /var/jenkins_home/jobs/connectome-archive.groovy
 
 # No credentials. github-token (maybelle_github_token) went with arthel-branches-builds, its last user, on
 # 10 Nov: the trusted jobs build from githouse since the flip, and arthel's production path never used it. An
