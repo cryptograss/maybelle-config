@@ -38,6 +38,10 @@
         dest: /etc/motd
         mode: '0644'
 
+    - name: Kernel TLS off (CVE-2026-145930)
+      include_role:
+        name: "{{ playbook_dir }}/../../shared/ansible/roles/no-ktls"
+
     - name: SSH by key only
       include_role:
         name: "{{ playbook_dir }}/../../shared/ansible/roles/ssh-keys-only"
