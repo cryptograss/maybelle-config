@@ -1,8 +1,8 @@
 #!/bin/bash
 # The offsite backup: everything a cold start needs, in one restic repository off maybelle.
 # (Justin, #backups, 12-13 Nov 2026. What a cold start needs, and why each thing is here:
-# Cryptograss:Backups on PickiPedia. How to restore: maybelle/README.md, which a cold start can
-# still read when the wiki is the thing being restored.)
+# Cryptograss:Backups on PickiPedia. How to restore: RESTORE.md at the top of this repository,
+# which a cold start can still read when the wiki is the thing being restored.)
 #
 # Daily, from root's cron on maybelle. One snapshot holds:
 #   - the newest daily dump of the magenta database (backup-postgres.sh makes it at 03:00)
@@ -22,6 +22,13 @@
 # a person puts it there, and without it this fails and says so.
 #
 # Kept: 7 daily, 4 weekly, 12 monthly. Sundays, restic also reads back a part of the repository.
+#
+# The restore test, once a week (Justin, #backups, 20 Dec 2026): the dumps in the snapshot just sent
+# come back out of the repository and are read to the end, streamed, so nothing lands on maybelle's
+# disk: the magenta and Whirly dumps through pg_restore, PickiPedia's through gzip -t. A truncated
+# or unreadable dump makes the run DEGRADED. It's due when the log's last "restore test OK" is
+# OFFSITE_RESTORE_HOURS old (160, so it keeps to the same weekday), so after a failure, or a
+# missed run, it tries again the next day.
 #
 # Every run ends with one line in the log, which cron-health's "offsite backup" stage reads:
 #   <time> RESULT OK ...         everything was fresh and was sent
@@ -43,6 +50,7 @@ WIKI_FILES="${OFFSITE_WIKI_FILES:-/var/www/pickipedia/images}"
 WIKI_KEY="${OFFSITE_WIKI_KEY:-/root/.ssh/id_ed25519_hunter}"
 FRESH_HOURS="${OFFSITE_FRESH_HOURS:-26}"    # the dumps are daily
 VCS_FRESH_HOURS="${OFFSITE_VCS_FRESH_HOURS:-3}"   # hunter's work is pulled hourly
+RESTORE_HOURS="${OFFSITE_RESTORE_HOURS:-160}"     # the restore test: weekly, on the same weekday
 
 STAGE="$PERSIST/offsite-staging"
 FILES_MIRROR="$PERSIST/pickipedia/files"
@@ -56,8 +64,10 @@ problem() { PROBLEMS+=("$1"); log "problem: $1"; }
 
 hours_old() { echo $(( ($(date +%s) - $(stat -c %Y "$1")) / 3600 )); }
 
-# The newest file matching a pattern, added to PATHS; a problem if there is none or it's stale.
+# The newest file matching a pattern, added to PATHS (and DUMPS, for the restore test); a problem
+# if there is none or it's stale.
 PATHS=()
+DUMPS=()
 newest() {
     local what="$1" dir="$2" pattern="$3" file age
     file=$(find "$dir" -maxdepth 1 -type f -name "$pattern" -printf '%T@ %p\n' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2-)
@@ -68,6 +78,7 @@ newest() {
     age=$(hours_old "$file")
     [ "$age" -le "$FRESH_HOURS" ] || problem "$what: newest is $age hours old ($(basename "$file"))"
     PATHS+=("$file")
+    DUMPS+=("$file")
     log "$what: $(basename "$file"), $(stat -c %s "$file") bytes, $age hours old"
 }
 
@@ -155,6 +166,44 @@ fi
 if [ "$(date -u +%u)" = "7" ] || [ -n "${OFFSITE_CHECK_NOW:-}" ]; then
     "${RESTIC[@]}" check --read-data-subset=10% >> "$LOG" 2>&1 \
         || problem "restic check failed: the repository may be damaged"
+fi
+
+# --- the restore test ---
+
+restore_due() {
+    [ -n "${OFFSITE_RESTORE_NOW:-}" ] && return 0
+    local last
+    last=$(grep ' restore test OK' "$LOG" 2>/dev/null | tail -1 | cut -d' ' -f1)
+    [ -z "$last" ] && return 0
+    [ $(( ($(date +%s) - $(date -d "$last" +%s 2>/dev/null || echo 0)) / 3600 )) -ge "$RESTORE_HOURS" ]
+}
+
+# One dump, out of the newest snapshot and through a reader that fails on a cut-off or damaged file.
+read_back() {
+    local file="$1"
+    case "$file" in
+        *.dump)   "${RESTIC[@]}" dump --host maybelle --tag offsite latest "$file" 2>> "$LOG" \
+                      | docker exec -i magenta-postgres pg_restore -f /dev/null > /dev/null 2>> "$LOG" ;;
+        *.sql.gz) "${RESTIC[@]}" dump --host maybelle --tag offsite latest "$file" 2>> "$LOG" \
+                      | gzip -t 2>> "$LOG" ;;
+        *)        return 1 ;;
+    esac
+}
+
+if restore_due; then
+    if [ "${#DUMPS[@]}" -eq 0 ]; then
+        problem "restore test: no dump in this snapshot to restore"
+    else
+        BROKEN=()
+        for file in "${DUMPS[@]}"; do
+            read_back "$file" || BROKEN+=("$(basename "$file")")
+        done
+        if [ "${#BROKEN[@]}" -eq 0 ]; then
+            log "restore test OK: $(for file in "${DUMPS[@]}"; do basename "$file"; done | paste -sd' '), out of the repository and read to the end"
+        else
+            problem "restore test: ${BROKEN[*]} didn't come back whole from the repository (see above)"
+        fi
+    fi
 fi
 
 if [ "${#PROBLEMS[@]}" -eq 0 ]; then

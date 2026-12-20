@@ -444,6 +444,8 @@ pipelineJob('cron-health') {
                                             echo "FAIL: no run for \\$AGE hours"
                                             exit 1
                                         fi
+                                        RESTORED=\\$(grep ' restore test OK' "\\$LOG" 2>/dev/null | tail -1 || true)
+                                        echo "Last restore test: \\${RESTORED:-none yet}"
                                         if [ "\\$STATE" != "OK" ] && [ "\\$STATE" != "PENDING" ]; then
                                             echo "FAIL: the last run was \\$STATE"
                                             grep ' problem: ' "\\$LOG" | tail -8
