@@ -11,6 +11,9 @@ the way back.
 Checked by re against this repository's `production` at `0eb50d26`, block 26,671,791 (20 Dec 2026). Not yet
 rehearsed end to end: that is the cold start drill.
 
+The `.nomedia.dump` and media-mirror sections by magent at `acca4f97`; read by re against `maybelle.yml` there,
+block 26,671,885.
+
 ## First, which copy
 
 | What's gone | The copy to use | Where it is |
