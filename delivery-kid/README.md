@@ -16,8 +16,8 @@ pinning service's process.
 - **Hetzner CX22**: 2 vCPUs, **4 GB RAM**, 40 GB local NVMe, Ubuntu 24.04. No swap.
 - **Hetzner Storage Box BX11**: 1 TB, mounted over SMB/CIFS at `/mnt/storage-box`.
   Slow, cheap, big. Holds IPFS blocks, uploads, encodes and seeded files.
-- Names: `delivery-kid.cryptograss.live` (the front end at `/`, and the API), `ipfs.delivery-kid.cryptograss.live`
-  (the gateway), `ipfs-admin.delivery-kid.cryptograss.live` (kubo's WebUI, behind a password).
+- Names: `delivery-kid.pickipedia.xyz` (the API; `/` goes to the front page, in Rabbithole), `ipfs.delivery-kid.pickipedia.xyz`
+  (the gateway), `ipfs-admin.delivery-kid.pickipedia.xyz` (kubo's WebUI, behind a password).
 
 ## What runs on it
 
@@ -35,7 +35,7 @@ All three are on the `delivery-kid-net` Docker network and `restart: unless-stop
 **Caddy** (systemd, on the host, installed from Caddy's GitHub release) holds the
 TLS names and routes:
 
-- `delivery-kid.cryptograss.live`: the API paths go to `localhost:3001`;
+- `delivery-kid.pickipedia.xyz`: the API paths go to `localhost:3001`;
   `/webseed/{cid}/{name}/{path}` is rewritten to `/ipfs/{cid}/{path}` on the
   gateway (BEP 19 webseeds, so a torrent client can fetch from IPFS too);
   `/download/{cid}/video` and `/download/{cid}/audio` send a video Release
@@ -44,8 +44,8 @@ TLS names and routes:
   download buttons; content this node doesn't hold is refused;
   `/audit-latest.json` is served from `/var/lib/delivery-kid-audit` (written
   by maybelle's audit cron, read by `Special:DeliveryKidAudit`).
-- `ipfs.delivery-kid.cryptograss.live`: the gateway, `localhost:8080`.
-- `ipfs-admin.delivery-kid.cryptograss.live`: kubo's API at `localhost:5001`, behind basic auth.
+- `ipfs.delivery-kid.pickipedia.xyz`: the gateway, `localhost:8080`.
+- `ipfs-admin.delivery-kid.pickipedia.xyz`: kubo's API at `localhost:5001`, behind basic auth.
 
 ### Why the seeder is its own container
 
@@ -121,48 +121,32 @@ read a Release's whole IPFS archive into uvicorn's memory: a 1.4 GB Release
 meant 1.4 GB or more held in the web process, and the Jenkins job asks again
 every 2 minutes for as long as a Release has no torrent.
 
-## The front end
+## The front page
 
-`https://delivery-kid.cryptograss.live/` is a feed of everything delivery-kid
-distributes, newest first: videos, records, songs. Each has a page that plays
-it, and songs can be collected into a playlist that opens in Rabbithole
-(Justin and Skyler, #general and #uploads-and-embeds, 11 Dec 2026). The code
-is `frontend/`.
+delivery-kid's front page is the deliveries inside Rabbithole:
+`https://pickipedia.xyz/rabbithole/?feed`, a feed of everything delivery-kid
+distributes, newest first. The code is in the rabbithole repository
+(`src/deliveries/`, `src/components/pane/PaneDeliveries.vue` and
+`PaneRelease.vue`), and it deploys with the wiki.
 
-- **Plain files, served by Caddy** from `/var/www/delivery-kid` (the playbook
-  copies `frontend/` there). No build step, no framework, and no part of the
-  pinning service: a deploy or a crash of that doesn't take the feed down.
-- **The catalog is PickiPedia's Release pages.** The page asks the wiki's API
-  for every page in the Release namespace (`origin=*`, so anyone's browser may
-  ask) and makes the feed from their YAML (`app/catalog.js`). Nothing is kept
-  twice: a title corrected on the wiki is corrected here on the next load.
-  Four requests today, for about a hundred releases. When there are thousands,
-  that wants to become one list from one place.
-- **The pins come from the gateway**: streams (`<cid>/master.m3u8`), posters
-  (`<cid>/poster.jpg`), a song's ogg or flac. Video plays as PickiPedia's
-  Release pages play it (`app/player.js`): hls.js where the browser has a
-  classic `MediaSource`, Safari's own HLS on an iPhone, the plain file for a
-  pin that was never encoded here.
-- **What it may talk to** is the wiki and the gateway, and nothing else: the
-  Caddy site sets a Content-Security-Policy that says so (no script or style
-  but its own, nobody framing it). `hls.js` and `js-yaml` are in `vendor/`,
-  not fetched from a CDN; `tests/config.test.mjs` checks their hashes.
-- **Addresses**: `/?v=<cid>` is a release, `/?shelf=video|record|song|blue-railroad|other`
-  a shelf, `/?q=` a search, and `&t=1:05` starts a video there. Every other
-  path on the host is still the pinning service's, or the plain line Caddy
-  always answered with.
-- **The Rabbithole playlist** is kept in the reader's own browser. Its link is
-  `pickipedia.xyz/rabbithole/?track=<first>&tracks=<all, parted by |>&play=1`
-  (rabbithole `src/playlist-order.js`). Rabbithole plays a song that has
-  encodings or is an audio file. A video has only a stream, so videos can't
-  go on the list.
-- **To look at a change**: `python3 frontend/serve.py 8000` serves this
-  directory with the same paths and the same headers, read out of the
-  playbook, against the real wiki and the real gateway.
-- **Tests**: `node --test frontend/tests/*.test.mjs` (in `ci/test` and the
-  GitHub workflow). They hold the catalog to real Release pages, the player's
-  choice of how to play a stream, the colours' contrast, and the page to the
-  Caddy site that serves it.
+It was plain files on this box from 11 to 15 Dec 2026 (`frontend/`, served at
+`/`). Justin moved it (#rabbithole, 15 Dec 2026): come in by delivery-kid, play
+a video, and you are in the same state as if you had come by Rabbithole or a
+bacon graph, with the player following you and the graphs beside it. That
+wants the wiki's own origin, so the page can't live on this host.
+
+- **This host's `/` redirects there** (302, the Caddy site in the playbook).
+  The addresses the old page gave out go where they meant: `/?v=<cid>` to
+  `?v=<cid>` (a release's page; `&t=` goes with it, though Rabbithole doesn't
+  read it yet), `/?shelf=<key>` to `?feed=<key>`, anything else to `?feed`.
+  A search (`/?q=`) has no address in Rabbithole and lands on the front.
+- **Every other path is still the service's**, or the plain line Caddy always
+  answered with. Rabbithole reads `/download/` and `/peaks/` here, the wiki
+  reads the API and `/audit-latest.json`, and every torrent names
+  `/webseed/` on this host: the name stays.
+- **Tests**: `python -m pytest delivery-kid/ansible/test_front_page.py` (in
+  `ci/test` and the GitHub workflow) runs the playbook's Caddyfile in a real
+  Caddy and asks it each of those addresses.
 
 ## Endpoints
 
@@ -200,8 +184,8 @@ By pull request to `production`, then a redeploy of delivery-kid from maybelle
 ## Setting up a new box
 
 1. Provision a CX22 (Ubuntu 24.04, an SSH key) and a BX11 Storage Box with SMB enabled.
-2. Point `delivery-kid.cryptograss.live`, `ipfs.delivery-kid.cryptograss.live` and
-   `ipfs-admin.delivery-kid.cryptograss.live` at the VPS.
+2. Point `delivery-kid.pickipedia.xyz`, `ipfs.delivery-kid.pickipedia.xyz` and
+   `ipfs-admin.delivery-kid.pickipedia.xyz` at the VPS.
 3. `cp ansible/inventory.yml.example ansible/inventory.yml` and fill it in. The
    Storage Box password and the API keys come from `secrets/vault.yml`, where a
    person puts them.

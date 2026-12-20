@@ -79,6 +79,26 @@ fi
 
 echo "$(date): Backup created: $BACKUP_FILE ($(stat -c%s "$BACKUP_FILE") bytes)" >> "$LOG"
 
+# Whirly's own database (booking, all private): its own dump, in its own folder, kept out of magenta's. Small,
+# and no media table, so always whole; the same checks. A failure here is logged and doesn't stop magenta's
+# dump being kept.
+WHIRLY_DIR="$BACKUP_DIR/whirly"
+mkdir -p "$WHIRLY_DIR/daily" && chmod 700 "$WHIRLY_DIR"
+if docker exec "$PG_CONTAINER" psql -U magent -d "$PG_DB" -Atc "SELECT 1 FROM pg_database WHERE datname = 'magenta_whirly'" | grep -q 1; then
+    WHIRLY_FILE="$WHIRLY_DIR/magenta_whirly_${BLOCK_HEIGHT}.dump"
+    if docker exec "$PG_CONTAINER" pg_dump -Fc -U magent magenta_whirly > "$WHIRLY_FILE" \
+        && docker exec -i "$PG_CONTAINER" pg_restore -f /dev/null < "$WHIRLY_FILE" > /dev/null 2>&1; then
+        chmod 600 "$WHIRLY_FILE"
+        echo "$(date): Whirly backup created: $WHIRLY_FILE ($(stat -c%s "$WHIRLY_FILE") bytes)" >> "$LOG"
+        [ "$(date +%H)" = "${DAILY_HOUR:-03}" ] && cp -p "$WHIRLY_FILE" "$WHIRLY_DIR/daily/"
+    else
+        echo "$(date): FAILED - $WHIRLY_FILE did not verify; removed" >> "$LOG"
+        rm -f "$WHIRLY_FILE"
+    fi
+    find "$WHIRLY_DIR" -maxdepth 1 -name "magenta_whirly_*.dump" -mmin +720 -delete
+    find "$WHIRLY_DIR/daily" -name "magenta_whirly_*.dump" -mtime +7 -delete
+fi
+
 # The 03:00 dump is the day's, with its rows list when it has one.
 if [ "$(date +%H)" = "${DAILY_HOUR:-03}" ]; then
     cp "$BACKUP_FILE" "$DAILY_DIR/"

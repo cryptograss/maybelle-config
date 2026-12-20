@@ -12,6 +12,9 @@ changes what it holds, and a file named by that key needs writing once.
                                                    each checked against its name before it's kept
     media-mirror.py gc DIR [DIR...]                remove the blobs no *.media.csv in those directories names
     media-mirror.py verify                         read every blob back against its name
+    media-mirror.py verify-tar --rows <csv> < tar  the same of a mirror given as a tar on stdin (restic dump of
+                                                   the mirror, for the offsite restore test), and every blob
+                                                   the rows list names is in it
 
 sync exits 0 only when every row in the list it wrote has its blob here, checked: backup-postgres.sh keeps
 a dump without the media table's data only then, and makes a whole dump otherwise.
@@ -33,6 +36,7 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
 import time
 from pathlib import Path
 
@@ -196,6 +200,30 @@ def verify(args):
     return 1 if bad else 0
 
 
+def verify_tar(args):
+    """A mirror as a tar stream (offsite-backup.sh's weekly restore test: restic dump of the mirror's directory),
+    read through without writing it anywhere: each blob against its name, then every row of --rows has one."""
+    header, rows = read_rows(args.rows)
+    at = header.index('sha256')
+    good, bad = set(), []
+    with tarfile.open(fileobj=sys.stdin.buffer, mode='r|') as tar:
+        for member in tar:
+            name = member.name.rsplit('/', 1)[-1]
+            if not (member.isfile() and HEX64.fullmatch(name)):
+                continue
+            h = hashlib.sha256()
+            f = tar.extractfile(member)
+            for chunk in iter(lambda: f.read(1 << 20), b''):
+                h.update(chunk)
+            (good.add(name) if h.hexdigest() == name else bad.append(name))
+    missing = sorted({r[at] for r in rows} - good)
+    print(f'media mirror verify-tar: {len(good) + len(bad)} blobs, {len(bad)} not what their names say'
+          + (f': {bad[:5]}' if bad else '')
+          + f'; {len(missing)} of the {len(rows)} rows in {Path(args.rows).name} without one'
+          + (f': {missing[:5]}' if missing else ''))
+    return 1 if bad or missing else 0
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     p.add_argument('--container', default=os.environ.get('PG_CONTAINER', 'magenta-postgres'))
@@ -208,11 +236,15 @@ def main(argv=None):
     g = sub.add_parser('gc')
     g.add_argument('dirs', nargs='+')
     sub.add_parser('verify')
+    t = sub.add_parser('verify-tar')
+    t.add_argument('--rows', required=True)
     args = p.parse_args(argv)
     try:
+        if args.command == 'verify-tar':
+            return verify_tar(args)
         Path(args.mirror).mkdir(parents=True, exist_ok=True)
         return {'sync': sync, 'gc': gc, 'verify': verify}[args.command](args)
-    except (RuntimeError, OSError, ValueError, StopIteration) as e:
+    except (RuntimeError, OSError, ValueError, StopIteration, EOFError, tarfile.TarError) as e:
         print(f'media mirror {args.command}: FAILED: {e}', file=sys.stderr)
         return 1
 

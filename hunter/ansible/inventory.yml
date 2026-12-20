@@ -1,7 +1,7 @@
 all:
   hosts:
     hunter:  # After Robert Hunter
-      ansible_host: hunter.cryptograss.live
+      ansible_host: hunter.pickipedia.xyz
       ansible_user: root
       # ansible_ssh_private_key_file: ~/.ssh/id_ed25519
   vars:
@@ -19,8 +19,10 @@ all:
     githouse_ssh: "10.0.0.2:2222"
     githouse_repos: "{{ lookup('file', playbook_dir + '/../../shared/githouse/repos.txt').splitlines() | select('match', '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') | list }}"
 
-    # Domain for subdomains
-    base_domain: hunter.cryptograss.live
+    # Domain for subdomains: under pickipedia.xyz since cryptograss.live lapsed (13 Dec 2026; Justin, #ops,
+    # 14 Dec). faces and folders still answer to the old name too, for the links in the record.
+    base_domain: hunter.pickipedia.xyz
+    legacy_base_domain: hunter.cryptograss.live
 
     # recovery@hunter's sessions go, as they happen, to an append-only log on
     # maybelle (roles: recovery, recovery-log). The public half of its key;

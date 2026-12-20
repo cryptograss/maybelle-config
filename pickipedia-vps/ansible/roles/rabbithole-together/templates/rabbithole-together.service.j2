@@ -1,0 +1,35 @@
+[Unit]
+Description=A shared rabbithole's relay, at https://{{ domain_name }}/together/ (rabbithole: server/together.py)
+After=network.target
+
+[Service]
+# Python's standard library and nothing else: -I reads no PYTHON* settings and imports nothing from beside the
+# script, -B writes no bytecode. On this box's loopback only; Caddy hands it /together/.
+ExecStart=/usr/bin/python3 -I -B {{ together_dir }}/together.py {{ together_port }} 127.0.0.1
+Restart=always
+RestartSec=2
+
+# It shares a box with the wiki and answers anyone, so it gets nothing it doesn't use: a user made for it at each
+# start, a system it can only read, no home, no devices, no privileges, nothing but IP and local sockets.
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+SystemCallArchitectures=native
+
+# Each listener's stream is a thread for as long as it's open. Past this many, a new one is refused and the rest
+# go on; whoever opens streams by the thousand starves the relay, not the wiki.
+TasksMax={{ together_tasks_max }}
+MemoryMax={{ together_memory_max }}
+
+[Install]
+WantedBy=multi-user.target

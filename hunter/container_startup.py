@@ -167,7 +167,7 @@ DB_NAME=pickipedia
 DB_USER=pickipedia
 DB_PASSWORD=pickipedia_dev
 DB_ROOT_PASSWORD=root_dev
-WIKI_URL=https://pickipedia.{dev_name}.hunter.cryptograss.live
+WIKI_URL=https://pickipedia.{dev_name}.hunter.pickipedia.xyz
 """)
         run_command(f"chown magent:magent {pickipedia_env}")
         logger.info(f"✓ Pickipedia .env configured (port {wiki_port})")
@@ -175,7 +175,7 @@ WIKI_URL=https://pickipedia.{dev_name}.hunter.cryptograss.live
         # Create LocalSettings.local.php for docker-compose preview
         # Always regenerate to ensure banner and correct URL are present
         local_settings = pickipedia_dir / "LocalSettings.local.php"
-        wiki_url = f"https://pickipedia.{dev_name}.hunter.cryptograss.live"
+        wiki_url = f"https://pickipedia.{dev_name}.hunter.pickipedia.xyz"
         sentry_dsn = os.environ.get('PICKIPEDIA_DEV_SENTRY_DSN', '')
         local_settings.write_text(f"""<?php
 // Local preview settings - connects to docker-compose MySQL
@@ -346,7 +346,7 @@ def memory_server(key=''):
     healthy day (re, #tools, 2 Nov 2026); at 60 Pi hung up before Postgres could
     say its disk was full, and re lost a day to a timeout with no cause in it.
     """
-    server = {'url': os.environ.get('MCP_MEMORY_URL', 'https://mcp.maybelle.cryptograss.live'),
+    server = {'url': os.environ.get('MCP_MEMORY_URL', 'https://mcp.maybelle.pickipedia.xyz'),
               'description': 'The record: what was said in the Moods and sessions.',
               'timeout': MEMORY_TIMEOUT}
     if key:
@@ -411,7 +411,7 @@ def configure_mcp_server():
     logger.info("✓ Playwright MCP server configured (in this container, pinned)")
 
     # NOTE: Jenkins MCP server removed - it returns massive responses that bust context
-    # Use the public Jenkins API directly instead: https://maybelle.cryptograss.live/api/
+    # Use the public Jenkins API directly instead: https://maybelle.pickipedia.xyz/api/
     # See GitHub issue for details on the problem
 
     # Add MediaWiki MCP server for PickiPedia
@@ -631,7 +631,7 @@ def start_pickipedia_preview():
             )
             logger.info("✓ Database initialized")
 
-    logger.info(f"✓ PickiPedia preview ready at: https://pickipedia.{dev_name}.hunter.cryptograss.live")
+    logger.info(f"✓ PickiPedia preview ready at: https://pickipedia.{dev_name}.hunter.pickipedia.xyz")
 
 
 def setup_godot():
@@ -689,6 +689,12 @@ def write_runner_key():
 
 
 POLLER_ENV = Path('/home/magent/.config/magenta/poller.env')
+
+# Where every poller reaches memory-lane: maybelle over the private network, by address, the way
+# the memory MCP server already is (MCP_MEMORY_URL). No public name in the way: when
+# cryptograss.live lapsed on 13 Dec 2026 and went to a registrar's parking page, every poller
+# failed on it and the agents went silent though hunter and maybelle were both fine.
+MEMORY_LANE_URL = os.environ.get('MEMORY_LANE_URL', 'http://10.0.0.2:3000').strip()
 
 
 def write_poller_env(path=POLLER_ENV):
@@ -770,7 +776,7 @@ def poller_command(args, signed_in):
     """The shell line that starts magent's poller, as magent. (Plain words
     only: run_command wraps it in single quotes for su.)"""
     env = 'set -a; . ~/.config/magenta/poller.env; set +a; ' if signed_in else ''
-    return f"{env}nohup /usr/bin/python3 /opt/mood-poller/mood_poller.py {args} >> /tmp/mood-poller.log 2>&1 &"
+    return f"{env}nohup /usr/bin/python3 /opt/mood-poller/mood_poller.py {args} --base {MEMORY_LANE_URL} >> /tmp/mood-poller.log 2>&1 &"
 
 
 def start_mood_poller():
@@ -1109,7 +1115,7 @@ def start_agent_poller(agent):
         return
     # (Plain words only: run_command wraps this in single quotes for su.)
     run_command(f"set -a; . ~/.config/magenta/agent.env; set +a; "
-                f"nohup /usr/bin/python3 {script} {args} >> /tmp/mood-poller-{name}.log 2>&1 &", user=name)
+                f"nohup /usr/bin/python3 {script} {args} --base {MEMORY_LANE_URL} >> /tmp/mood-poller-{name}.log 2>&1 &", user=name)
     logger.info(f"✓ Agent {name}'s poller started (log: /tmp/mood-poller-{name}.log)")
 
 

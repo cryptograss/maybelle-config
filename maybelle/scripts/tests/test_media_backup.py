@@ -32,6 +32,8 @@ if 'pg_restore' in args:
     sys.stdin.read(); sys.exit(0)
 sql = args[-1]
 rows = state['rows']
+if 'pg_database' in sql:
+    print('1' if state.get('whirly') else ''); sys.exit(0)
 if 'information_schema.columns' in sql:
     print('\n'.join(state['columns'])); sys.exit(0)
 m = re.search(r"WHERE sha256 IN \((.*?)\)", sql)
@@ -219,3 +221,20 @@ def test_the_days_copy_takes_its_list_along(world):
     assert done.returncode == 0, done.stderr
     assert sorted(p.name for p in (backups / 'daily').iterdir()) == \
         ['magenta_memory_7.media.csv', 'magenta_memory_7.nomedia.dump']
+
+
+def test_whirlys_database_gets_its_own_whole_dump_beside_magentas(world):
+    world.state['whirly'] = True
+    world.save()
+    done, backups = backup(world)
+    assert done.returncode == 0, done.stderr
+    dump = backups / 'whirly/magenta_whirly_7.dump'
+    assert 'magenta_whirly' in dump.read_text() and 'exclude-table-data' not in dump.read_text()
+    assert oct(dump.stat().st_mode & 0o777) == '0o600' and oct((backups / 'whirly').stat().st_mode & 0o777) == '0o700'
+    assert sorted(p.name for p in backups.iterdir() if p.is_file()) == \
+        ['backup.log', 'magenta_memory_7.media.csv', 'magenta_memory_7.nomedia.dump']
+
+
+def test_no_whirly_database_no_whirly_dump(world):
+    done, backups = backup(world)
+    assert done.returncode == 0 and not list((backups / 'whirly').glob('*.dump'))

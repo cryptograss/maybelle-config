@@ -55,6 +55,6 @@ def test_ssh_is_kept_alive(tmp_path, script, answers):
 def test_the_option_comes_before_the_host(tmp_path, script, answers):
     """An -o after the host is the remote command's word, not ssh's own."""
     argv, _ = run_with_fake_ssh(tmp_path, script, answers)
-    host = next(i for i, a in enumerate(argv) if a.endswith('@maybelle.cryptograss.live'))
+    host = next(i for i, a in enumerate(argv) if a.endswith('@maybelle.pickipedia.xyz'))
     assert argv.index('ServerAliveInterval=15') < host, argv
     assert argv[host + 1:], f'{script} gave ssh no command to run: {argv}'

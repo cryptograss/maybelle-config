@@ -2,10 +2,11 @@
 # Thin image — MediaWiki code is bind-mounted from /var/www/pickipedia
 # MariaDB socket is mounted from host
 
-# Pinned to the release that fixes CVE-2026-109618/-109619 (21 Oct 2026).
-# Multi-arch manifests for php:8.2.35-apache are published; unpinned from the amd64/php workaround.
-# Note: PHP 8.2 reaches end of life on 31 Dec 2026.
-FROM php:8.2.35-apache
+# Pinned to the release that fixes CVE-2026-128988 (17 Dec 2026: escapeshellcmd and escapeshellarg let shell
+# syntax through under a legacy multibyte locale) and four other criticals fixed with it; 8.2.35 before it
+# fixed CVE-2026-109618/-109619. Multi-arch manifests for php:8.2.37-apache are published.
+# PHP 8.2 reaches end of life on 31 Dec 2026: this is its last stop, and the next change here is the 8.3 line.
+FROM php:8.2.37-apache
 
 # Install PHP extensions needed by MediaWiki. ghostscript, poppler-utils and
 # librsvg2-bin draw PDF pages and SVGs (pickipedia LocalSettings: PdfHandler, rsvg).

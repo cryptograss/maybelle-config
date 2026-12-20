@@ -22,7 +22,7 @@
 
 - name: Fetch GlitchTip DSN from maybelle
   uri:
-    url: "https://glitchtip-dsn.maybelle.cryptograss.live/pickipedia-dsn.txt"
+    url: "https://glitchtip-dsn.maybelle.pickipedia.xyz/pickipedia-dsn.txt"
     user: deploy
     password: "{{ glitchtip_dsn_fetch_password }}"
     force_basic_auth: true
@@ -65,6 +65,21 @@
       # (extensions/PickiPediaContent/src/MagentaPush.php); the same value is memory-lane's
       # WIKI_HOOK_SECRET (maybelle.yml, #279). Unset: no push; magenta's minute sweep alone serves.
       $wgPickiPediaContentMagentaHookSecret = '{{ memory_lane_wiki_hook_secret | replace('\\', '\\\\') | replace("'", "\\'") }}';
+      {% endif %}
+      {% if magenta_whirly_fastmail_smtp_password is defined %}
+
+      # Password resets and address confirmation, through Fastmail as wiki@pickipedia.xyz (Justin,
+      # #interfaces.other-web, 17 Dec 2026): the `whirly` Fastmail user's SMTP app password, so Justin's own
+      # login is never here. LocalSettings.php turns email on only when $wgSMTP is set.
+      $wgSMTP = [
+          'host' => 'ssl://smtp.fastmail.com',
+          'port' => 465,
+          'IDHost' => 'pickipedia.xyz',
+          'localhost' => 'pickipedia.xyz',
+          'auth' => true,
+          'username' => '{{ magenta_whirly_fastmail_smtp_user | default('whirly@justinholmes.com') | replace('\\', '\\\\') | replace("'", "\\'") }}',
+          'password' => '{{ magenta_whirly_fastmail_smtp_password | replace('\\', '\\\\') | replace("'", "\\'") }}',
+      ];
       {% endif %}
       {% if pickipedia_oauth2_private_key is defined and pickipedia_oauth2_public_key is defined %}
 

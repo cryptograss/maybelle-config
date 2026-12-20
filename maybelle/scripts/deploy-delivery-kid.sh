@@ -6,7 +6,7 @@
 # The vault password is passed via stdin from the caller's laptop.
 #
 # Usage from laptop:
-#   echo "$ANSIBLE_VAULT_PASSWORD" | ssh root@maybelle.cryptograss.live /mnt/persist/maybelle-config/maybelle/scripts/deploy-delivery-kid.sh [username] [--fresh-host]
+#   echo "$ANSIBLE_VAULT_PASSWORD" | ssh root@maybelle.pickipedia.xyz /mnt/persist/maybelle-config/maybelle/scripts/deploy-delivery-kid.sh [username] [--fresh-host]
 #
 
 set -o pipefail
@@ -19,7 +19,7 @@ REPO_DIR="/mnt/persist/maybelle-config"
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
 LOG_FILE="/mnt/persist/logs/delivery-kid-deploy-${TIMESTAMP}.log"
 VAULT_FILE="/tmp/vault_pass_$$"
-DELIVERY_KID_HOST="delivery-kid.cryptograss.live"
+DELIVERY_KID_HOST="delivery-kid.pickipedia.xyz"
 DELIVERY_KID_IP="46.62.220.103"
 
 # Parse arguments
@@ -189,8 +189,8 @@ if [ $EXIT_CODE -eq 0 ]; then
     echo "✓ SUCCESS"
     echo ""
     echo "Services should be available at:"
-    echo "  - https://delivery-kid.cryptograss.live/api/health"
-    echo "  - https://ipfs.delivery-kid.cryptograss.live/ipfs/<CID>"
+    echo "  - https://delivery-kid.pickipedia.xyz/api/health"
+    echo "  - https://ipfs.delivery-kid.pickipedia.xyz/ipfs/<CID>"
 else
     echo "✗ FAILED"
 fi

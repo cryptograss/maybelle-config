@@ -35,7 +35,8 @@ meant to be cheap to lose.
   pushable identity.
 * A branch's name is used once. A mergeable is called <repo>:<branch>
   (maybelle-config:re/fix-mtime-guard) for its whole life; when it merges its
-  ref moves to refs/merged/<branch>, when its owner deletes it to
+  ref moves to refs/merged/<branch>, when its owner deletes it, or a merger
+  closes it by a signed close order (the merge sheet's Close), to
   refs/closed/<branch>, and a push creating either name again is refused,
   with the next free one offered. Merged means: its tip is in a deploy
   branch's history but not on that branch's own line (first parents) -- a
@@ -102,6 +103,8 @@ NAME = re.compile(r'[a-z][a-z0-9-]{0,31}')
 BRANCH = re.compile(r'[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*')
 PUBKEY = re.compile(r'^(sk-)?(ssh-ed25519|ecdsa-sha2-nistp\d+|ssh-rsa)(@openssh\.com)? [A-Za-z0-9+/=]+( \S+)?$')
 ZERO = '0' * 40
+# What a refused push is told to read (Justin, #ops, 14 Dec 2026: "Can the pre-receive hook link to a doc explaining?").
+HELP = 'https://pickipedia.xyz/wiki/Cryptograss:Githouse'
 EVERY = 60  # seconds between fetches of any one repository
 GIT_TIMEOUT = 120  # seconds before a hung git/ssh child is killed instead of wedging a loop or hook
 
@@ -194,8 +197,14 @@ def check(repo, user, updates):
             refused.append(f'{ref}: only branches are pushed here (no tags)')
             continue
         branch = ref[len('refs/heads/'):]
-        if not branch.startswith(f'{user}/') or owned(branch) or not BRANCH.fullmatch(branch):
-            refused.append(f'{branch}: {user} pushes {user}/<name> branches only')
+        if owned(branch):
+            refused.append(f'{branch}: a deploy branch, moved only by a merge here; '
+                           f'push {user}/<name> and merge it from its pill')
+            continue
+        if not branch.startswith(f'{user}/') or not BRANCH.fullmatch(branch):
+            mine = f'{user}/{branch.rsplit("/", 1)[-1]}' if BRANCH.fullmatch(branch) else f'{user}/<name>'
+            refused.append(f'{branch}: {user} pushes {user}/<name> branches only '
+                           f'(git push <remote> HEAD:{mine})')
             continue
         if old == ZERO and new != ZERO:
             kind = retired(repo, branch)
@@ -651,6 +660,14 @@ ORDER_FIELDS = ('repo', 'branch', 'commit', 'into', 'by', 'nonce', 'expires')
 DEVICE_SIGNER = 'memory-lane'
 FOR_FIELD = 'for'
 ORDER_LIFE_MAX = 2 * 3600   # seconds: an order can't be made to last longer than this
+# A close order (Justin, #ramp, 18 Dec 2026: "yes please do build that Close button"): a candidate branch closed
+# without merging, from the merge sheet. The same signers, namespace, nonce, expiry and brakes as a merge, by the
+# same authority (may_merge); a header of its own, so neither kind of order can be read as the other. The branch's
+# name moves to refs/closed/, as when its owner deletes it, and stays used. 'reason' is the presser's why, required.
+CLOSE_HEADER = 'githouse close order v1'
+CLOSE_FIELDS = ('repo', 'branch', 'commit', 'by', 'nonce', 'expires', 'reason')
+REASON_MAX = 300
+CONTROL = re.compile(r'[\x00-\x1f\x7f-\x9f]')
 SHA = re.compile(r'[0-9a-f]{40}')
 NONCE = re.compile(r'[0-9a-f]{32,64}')
 
@@ -694,36 +711,46 @@ def brake(names, url=None, etc=None):
 
 
 def parse_order(text):
-    """{field: value} of an order's text: its header, then one 'field: value' line for each of ORDER_FIELDS."""
+    """{field: value} of an order's text: its header, then one 'field: value' line for each of its fields
+    (ORDER_FIELDS for a merge, CLOSE_FIELDS for a close), and 'kind': 'merge' or 'close', from its header."""
     lines = text.split('\n')
-    if lines[0] != ORDER_HEADER:
+    kinds = {ORDER_HEADER: ('merge', ORDER_FIELDS), CLOSE_HEADER: ('close', CLOSE_FIELDS)}
+    if lines[0] not in kinds:
         raise Refused('not a merge order')
+    kind, fields = kinds[lines[0]]
     found = {}
     for line in lines[1:]:
         if not line:
             continue
         key, sep, value = line.partition(': ')
-        if not sep or key not in ORDER_FIELDS + (FOR_FIELD,) or key in found:
-            raise Refused(f'an order has one line for each of {", ".join(ORDER_FIELDS)}, and nothing else')
+        if not sep or key not in fields + (FOR_FIELD,) or key in found:
+            raise Refused(f'an order has one line for each of {", ".join(fields)}, and nothing else')
         found[key] = value
-    if not set(ORDER_FIELDS) <= set(found):
-        raise Refused(f'missing: {", ".join(sorted(set(ORDER_FIELDS) - set(found)))}')
+    if not set(fields) <= set(found):
+        raise Refused(f'missing: {", ".join(sorted(set(fields) - set(found)))}')
     if (found['by'] == DEVICE_SIGNER) != (FOR_FIELD in found):
         raise Refused(f"an order by {DEVICE_SIGNER} says whose press it was ('for'), and only such an order does")
     if FOR_FIELD in found and (not NAME.fullmatch(found[FOR_FIELD]) or found[FOR_FIELD] == DEVICE_SIGNER):
         raise Refused(f"for: {found[FOR_FIELD]!r} isn't a person's name")
     if not NAME.fullmatch(found['by']) or not NONCE.fullmatch(found['nonce']) or not SHA.fullmatch(found['commit']):
         raise Refused('by, nonce or commit is malformed')
+    try:
+        found['expires'] = int(found['expires'])
+    except ValueError:
+        raise Refused('expires is a unix time') from None
+    found['kind'] = kind
+    if kind == 'close':
+        if not BRANCH.fullmatch(found['branch']) or owned(found['branch']):
+            raise Refused(f"{found['branch']}: not a branch that closes (the deploy branches don't)")
+        if not found['reason'].strip() or len(found['reason']) > REASON_MAX or CONTROL.search(found['reason']):
+            raise Refused(f'reason: why it closes, in a line of {REASON_MAX} characters at most')
+        return found
     promotion = PROMOTES.get(found['branch']) == found['into']
     if not BRANCH.fullmatch(found['branch']) or (owned(found['branch']) and not promotion):
         raise Refused(f"{found['branch']}: not a branch that merges (the deploy branches don't, but production "
                       f"into main)")
     if not owned(found['into']) or not BRANCH.fullmatch(found['into']):
         raise Refused(f"{found['into']}: a merge goes into one of {', '.join(OWNED)}")
-    try:
-        found['expires'] = int(found['expires'])
-    except ValueError:
-        raise Refused('expires is a unix time') from None
     return found
 
 
@@ -761,8 +788,9 @@ def spend(nonce):
 
 
 def merge(text, signature, now=None, signers=None, brakes_url=None):
-    """Carry out a signed merge order: {'outcome': 'merged', 'merge': sha, ...} or {'outcome': 'refused', 'why'}.
-    Every order, refused or not, is kept as .merges/<nonce>.json for memory-lane to tell the Moods."""
+    """Carry out a signed merge order: {'outcome': 'merged', 'merge': sha, ...} or {'outcome': 'refused', 'why'};
+    or a close order: {'outcome': 'closed', 'closed': sha, ...}. Every order, refused or not, is kept as
+    .merges/<nonce>.json for memory-lane to tell the Moods."""
     now = int(time.time() if now is None else now)
     signers = Path(signers or ETC / 'merge_signers')
     order, result, signed = {}, {}, False
@@ -786,7 +814,7 @@ def merge(text, signature, now=None, signers=None, brakes_url=None):
         repo = ROOT / f"{order['repo']}.git"
         if not NAME.fullmatch(order['repo']) or not (repo / 'HEAD').exists():
             raise Refused(f"no repository {order['repo']} here")
-        result = _merge(repo, order)
+        result = (_close if order['kind'] == 'close' else _merge)(repo, order)
     except Refused as e:
         result = {'outcome': 'refused', 'why': str(e)}
     except RuntimeError as e:  # git itself failed (GitHub away mid-fetch, say): nothing pushed
@@ -799,8 +827,8 @@ def merge(text, signature, now=None, signers=None, brakes_url=None):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(record, indent=1, sort_keys=True))
             path.chmod(0o644)
-    log(f"merge {order.get('repo', '?')}:{order.get('branch', '?')} by {order.get('by', '?')}: "
-        f"{result.get('outcome')} {result.get('merge') or result.get('why', '')}")
+    log(f"{order.get('kind', 'merge')} {order.get('repo', '?')}:{order.get('branch', '?')} by {order.get('by', '?')}: "
+        f"{result.get('outcome')} {result.get('merge') or result.get('closed') or result.get('why', '')}")
     return result
 
 
@@ -862,6 +890,49 @@ def _merge(repo, order):
         publish()
     except RuntimeError as e:
         log(f'{repo.name}: merged {merged[:8]}; {e}')
+    return result
+
+
+def _close(repo, order):
+    """A candidate branch closed without merging, exactly at the commit signed for. githouse's own first, its name
+    moved to refs/closed/ (as when its owner deletes it: after()), then GitHub's deleted, which closes a pull request
+    whose head it was. A branch only on GitHub (dependabot's) is deleted there first, since that is the close; its
+    name is kept as closed here too. {'outcome': 'closed', 'closed': sha, 'github'?: why GitHub hasn't it yet}."""
+    branch, commit = order['branch'], order['commit']
+    retire(repo)  # merged since the last look: it's merged, not closed
+    kind = retired(repo, branch)
+    if kind:
+        raise Refused(f'{branch} was {kind} already')
+    there = git(repo, 'ls-remote', 'github', f'refs/heads/{branch}', check=False)
+    on_github = (there or '').split('\t', 1)[0] or None
+    here = refs(repo, 'refs/heads/').get(branch)
+    if here is None and on_github is None:
+        raise Refused(f"GitHub didn't answer, and githouse has no {branch}; nothing closed" if there is None
+                      else f'{branch}: no such branch')
+    for where, sha in (('githouse', here), ('GitHub', on_github)):
+        if sha is not None and sha != commit:
+            raise Refused(f'{branch} has moved on {where} ({sha[:8]}); look again, and close what it is now')
+    result = {'outcome': 'closed', 'closed': commit}
+    if here is None:  # only on GitHub: closing it is deleting it there, so that comes first
+        if git(repo, 'cat-file', '-e', f'{commit}^{{commit}}', check=False) is None:
+            git(repo, 'fetch', '--quiet', '--no-tags', 'github', f'refs/heads/{branch}')
+        ok, err = _push_github(repo, f':refs/heads/{branch}')
+        if not ok:
+            raise Refused(f'GitHub refused to delete {branch}: {err[:200]}; nothing closed')
+        git(repo, 'update-ref', f'refs/closed/{branch}', commit)
+    else:
+        if git(repo, 'update-ref', '-d', f'refs/heads/{branch}', commit, check=False) is None:
+            raise Refused(f'{branch} moved here meanwhile; look again')
+        git(repo, 'update-ref', f'refs/closed/{branch}', commit)
+        if on_github is not None or there is None:
+            ok, err = _push_github(repo, f':refs/heads/{branch}')
+            if not ok:  # closed here, where it counts; GitHub keeps a copy until someone deletes it there
+                result['github'] = f'not yet: {err[:200]}'
+                log(f'{repo.name}: closed {branch}; GitHub refused its deletion for now: {err[:200]}')
+    try:
+        publish()
+    except RuntimeError as e:
+        log(f'{repo.name}: closed {branch}; {e}')
     return result
 
 
@@ -1110,6 +1181,8 @@ def main(argv):
                 refused = check_secrets(repo, updates)
             for message in refused:
                 sys.stderr.write(f'githouse: {message}\n')
+            if refused:
+                sys.stderr.write(f'githouse: why, and what to do: {HELP}\n')
             return 1 if refused else 0
         after(repo, user, updates)
         return 0
@@ -1122,7 +1195,7 @@ def main(argv):
             fetch(repo)
         publish()
         return 0
-    if command == 'merge':  # merge: {"order", "signature"} on stdin, from `magenta.sh merge` over ssh to maybelle
+    if command == 'merge':  # merge: {"order", "signature"} on stdin, a merge or a close order, over ssh to maybelle
         if os.geteuid() == 0:
             sys.stderr.write('githouse: merge as git (docker exec -u git), so what it writes stays git\'s\n')
             return 2
@@ -1132,7 +1205,7 @@ def main(argv):
         except (ValueError, KeyError, TypeError):
             result = {'outcome': 'refused', 'why': 'expected {"order", "signature"} on stdin'}
         print(json.dumps(result))
-        return 0 if result.get('outcome') == 'merged' else 1
+        return 0 if result.get('outcome') in ('merged', 'closed') else 1
     if command == 'hash-secrets':  # the scrubber's list on stdin (a JSON list of values), the hashes out
         print(json.dumps(hash_secrets(json.loads(sys.stdin.read()))))
         return 0

@@ -50,7 +50,7 @@ the open):
 Run as the caddy user, once a minute, by the timer beside this.  Usage:
 
   traffic-rollup.py --log /var/log/caddy/magenta-access.log --state /var/lib/traffic-rollup/magenta \
-                    --out /var/lib/goaccess/magenta/traffic.json --site magenta --host magenta.cryptograss.live
+                    --out /var/lib/goaccess/magenta/traffic.json --site magenta --host magenta.pickipedia.xyz
 """
 
 import argparse

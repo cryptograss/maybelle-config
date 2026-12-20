@@ -257,7 +257,7 @@ def cid_from_draft(data: dict) -> Optional[str]:
     return cid.strip() if isinstance(cid, str) and cid.strip() else None
 
 
-IPFS_GATEWAY = 'https://ipfs.delivery-kid.cryptograss.live/ipfs'
+IPFS_GATEWAY = 'https://ipfs.delivery-kid.pickipedia.xyz/ipfs'
 
 
 def fetch_ipfs_metadata(cid: str) -> Optional[dict]:

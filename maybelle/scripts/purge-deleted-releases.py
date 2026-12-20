@@ -32,7 +32,7 @@ import urllib.request
 import yaml
 
 
-DK_HOST = "root@delivery-kid.cryptograss.live"
+DK_HOST = "root@delivery-kid.pickipedia.xyz"
 WIKI_API = "https://pickipedia.xyz/api.php"
 WIKI_BASE = "https://pickipedia.xyz/wiki"
 IPFS_EMPTY_DIR = "qmunllspaccz1vlxqvkxqqlx5r1x345qqfhbsf67hva3nn"

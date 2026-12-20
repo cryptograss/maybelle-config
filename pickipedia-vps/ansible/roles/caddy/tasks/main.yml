@@ -77,7 +77,10 @@
           # matches, so /index.php/Special:... is caught too; Caddy matches
           # paths unescaped and without regard to case. skip_log, the older
           # spelling, which every Caddy 2 from 2.5 takes.
-          @token_in_path path *Special:ConfirmEmail/* *Special:InvalidateEmail/*
+          #
+          # A shared rabbithole's room is one too (/together/<room>, below):
+          # whoever has its name is in it, and moves its music.
+          @token_in_path path *Special:ConfirmEmail/* *Special:InvalidateEmail/* /together/*
           skip_log @token_in_path
 
           # The traffic dashboard, public: its page, and the WebSocket that
@@ -87,6 +90,29 @@
           }
           handle_path /stats/* {
               root * /var/lib/goaccess/pickipedia
+              file_server
+          }
+
+          # The card a shared Rabbithole link shows (Justin, #connectome,
+          # 16 Dec 2026, 03:51Z, of /rabbithole/?track=QmehWUaSJp8v&v: "the
+          # social card here oughta say the name of the vid and have an
+          # image preview"). A link-preview reader runs no script, so the
+          # head is written here: the app's build carries rabbithole.html, a
+          # Caddy template that asks the wiki which release the address
+          # names and puts its name and picture in index.html's head
+          # (rabbithole: public/rabbithole.html says how). Only a reader
+          # that says it is one, by its User-Agent, is sent there: a
+          # person's app never waits on those questions, nor fails with
+          # them. Until a build with that file is deployed, try_files falls
+          # through to index.html, and the card is as it was.
+          @rabbithole_card {
+              path /rabbithole/
+              header_regexp User-Agent (?i)(bot|crawl|spider|preview|facebookexternalhit|whatsapp|telegram|slack|discord|mastodon|pleroma|misskey|cardyb|embedly|iframely|skype|linkedin|pinterest|vkshare)
+          }
+          handle @rabbithole_card {
+              root * /var/www/rabbithole/dist
+              try_files /rabbithole.html /index.html
+              templates
               file_server
           }
 
@@ -130,6 +156,33 @@
               file_server
           }
 
+          # The deliveries' own address (Justin, #rabbithole, 15 Dec 2026,
+          # 22:51Z: "pickipedia.xyz/rabbithole/?feed ... We can keep it, but
+          # let's also alias pickipedia.xyz/delivery-kid to it"). Like
+          # /bacon it is the app's index.html at an address of its own, not
+          # a redirect: the address stays as typed. The app reads the path,
+          # opens on the deliveries, and writes this address for them
+          # (rabbithole: src/shell.js, FEED_PATH); /rabbithole/?feed is
+          # still read. Nothing under it is the app's: /delivery-kid/else
+          # goes on to the wiki, which has no such page.
+          #
+          # Its head is the deliveries' card (Skyler, #other-web, 16 Dec
+          # 2026, the day the email announcing the page went out: a pasted
+          # link showed a blank title and no picture). As for /bacon, the
+          # app's build carries a Caddy template, delivery-kid.html, that
+          # reads index.html and writes the card into its head (rabbithole:
+          # public/delivery-kid.html). It asks nothing of anyone, so it is
+          # served to everyone, not only to link-preview readers. Until a
+          # build with that file is deployed, try_files falls through to
+          # index.html, which has nothing for `templates` to do.
+          @deliveries_door path /delivery-kid /delivery-kid/
+          handle @deliveries_door {
+              root * /var/www/rabbithole/dist
+              try_files /delivery-kid.html /index.html
+              templates
+              file_server
+          }
+
           # XML sitemap, regenerated on a cron by the mediawiki role. Served
           # straight off disk from outside the MediaWiki tree — Jenkins rsyncs
           # deploys over {{ mediawiki_root }}, so anything generated in there
@@ -158,6 +211,19 @@
               file_server
           }
 
+          # A shared rabbithole's relay (Justin, #connectome, 17 Dec 2026,
+          # 01:23Z: "I want "Share this rabbithole", and then it will sync
+          # with another listener"): Rabbithole's server/together.py, which
+          # the rabbithole-together role runs. A listener posts where their
+          # rabbithole stands to /together/<room>, and hears everyone's on
+          # /together/<room>/events, Server-Sent Events on a response that
+          # stays open. Caddy passes each event on as it comes, as it does
+          # for any text/event-stream; the path is passed whole, since the
+          # relay reads the room from it. Until the relay runs, this is 502.
+          handle /together/* {
+              reverse_proxy 127.0.0.1:{{ together_port }}
+          }
+
           handle {
               reverse_proxy 127.0.0.1:8080
           }
@@ -170,8 +236,14 @@
               -Server
           }
 
-          # Compression
-          encode gzip zstd
+          # Compression, for everything but the relay's streams. Caddy 2.11.7
+          # gzips an event stream and flushes each event, but this box runs
+          # whichever Caddy was installed first (an installed one is left
+          # be, above), so the events go out as they are: nothing for any
+          # version to hold back. An event is one listener's post, a
+          # kilobyte or a few.
+          @compressible not path /together/*
+          encode @compressible gzip zstd
 
           # Handle www redirect
           @www host {{ www_domain }}

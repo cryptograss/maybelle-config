@@ -191,8 +191,11 @@ class GithouseTest(Repos):
         self.assertEqual(self.push('re', 'HEAD:re/foo')[0], 0)
         code, said = self.push('re', 'HEAD:magent/foo')
         self.assertNotEqual(code, 0)
-        self.assertIn('re pushes re/<name> branches only', said)
-        self.assertNotEqual(self.push('re', 'HEAD:main')[0], 0)
+        self.assertIn('re pushes re/<name> branches only (git push <remote> HEAD:re/foo)', said)
+        self.assertIn('why, and what to do: https://pickipedia.xyz/wiki/Cryptograss:Githouse', said)
+        code, said = self.push('re', 'HEAD:main')
+        self.assertNotEqual(code, 0)
+        self.assertIn('main: a deploy branch, moved only by a merge here', said)
         self.assertNotEqual(self.push('re', 'HEAD:re')[0], 0)
         self.assertNotEqual(self.push('', 'HEAD:re/bar')[0], 0)  # not through githouse auth
         run('git', 'tag', 'v1', cwd=self.work)
@@ -1058,6 +1061,122 @@ class MergeTest(Repos):
 
     def test_not_an_order(self):
         self.assertEqual(self.merge('merge everything please', 'x')['why'], 'not a merge order')
+
+    # --- closing without merging (Justin, #ramp, 18 Dec 2026): the merge sheet's Close, a close order ---
+
+    def close_order(self, **change):
+        fields = {'repo': 'magenta', 'branch': 're/foo', 'commit': self.head, 'by': 'justin',
+                  'nonce': os.urandom(16).hex(), 'expires': str(self.now + 3600),
+                  'reason': 'superseded by re/bar', **change}
+        keys = githouse.CLOSE_FIELDS + ((githouse.FOR_FIELD,) if githouse.FOR_FIELD in fields else ())
+        return githouse.CLOSE_HEADER + '\n' + ''.join(f'{k}: {fields[k]}\n' for k in keys)
+
+    def on_github_too(self, branch='re/foo'):
+        """The branch as forwarding leaves it: on GitHub as well (these tests' githouse doesn't forward)."""
+        run('git', '--git-dir', str(self.repo), 'push', '--quiet', 'github', f'refs/heads/{branch}:refs/heads/{branch}')
+        return self.github_has(branch)
+
+    def github_has(self, branch):
+        return run('git', '--git-dir', str(self.github), 'rev-parse', '--verify', '--quiet', f'refs/heads/{branch}')[1].strip()
+
+    def test_a_close_order_closes_here_then_on_github(self):
+        self.assertEqual(self.on_github_too(), self.head)
+        main = self.github_main()
+        text = self.close_order()
+        result = self.merge(text)
+        self.assertEqual((result['outcome'], result['closed']), ('closed', self.head), result)
+        self.assertNotIn('github', result)
+        self.assertNotIn('re/foo', self.heads())
+        self.assertEqual(githouse.refs(self.repo, 'refs/closed/')['re/foo'], self.head)
+        self.assertEqual(self.github_has('re/foo'), '')  # gone there: GitHub closes a pull request whose head it was
+        self.assertEqual((self.github_main(), self.heads()['main']), (main, main))  # nothing merged anywhere
+        self.assertEqual(self.branches()['closed']['re/foo'], self.head)
+        kept = json.loads((self.root / '.merges' / f"{githouse.parse_order(text)['nonce']}.json").read_text())
+        self.assertEqual((kept['outcome'], kept['kind'], kept['reason']), ('closed', 'close', 'superseded by re/bar'))
+        # The name is used, as a merged one is.
+        self.assertIn('that name was used already (closed)', githouse.check(self.repo, 're', [(githouse.ZERO, self.head, 'refs/heads/re/foo')])[0])
+
+    def test_a_close_order_is_good_once_and_closes_once(self):
+        text = self.close_order()
+        signature = self.sign(text)
+        self.assertEqual(self.merge(text, signature)['outcome'], 'closed')
+        self.assertEqual(self.merge(text, signature)['why'], 'that order was used already')
+        self.assertEqual(self.merge(self.close_order())['why'], 're/foo was closed already')
+
+    def test_a_merged_branch_doesn_t_close(self):
+        self.assertEqual(self.merge(self.order())['outcome'], 'merged')
+        self.assertEqual(self.merge(self.close_order())['why'], 're/foo was merged already')
+        # Merged into main since githouse last retired anything: it's merged, not closed.
+        self.commit(self.work, 'another')
+        self.assertEqual(self.push('re', 'HEAD:re/two')[0], 0)
+        two, main = self.heads()['re/two'], self.heads()['main']
+        tree = githouse.git(self.repo, 'merge-tree', '--write-tree', main, two).split()[0]
+        merged = githouse.git(self.repo, 'commit-tree', tree, '-p', main, '-p', two, '-m', 'Merge re/two').strip()
+        githouse.git(self.repo, 'update-ref', 'refs/heads/main', merged)
+        self.assertIn('re/two', self.heads())
+        self.assertEqual(self.merge(self.close_order(branch='re/two', commit=two))['why'], 're/two was merged already')
+
+    def test_a_close_is_of_what_was_shown(self):
+        text = self.close_order()
+        self.commit(self.work, 'one more')
+        self.assertEqual(self.push('re', 'HEAD:re/foo')[0], 0)
+        result = self.merge(text)
+        self.assertEqual(result['outcome'], 'refused')
+        self.assertIn('has moved on githouse', result['why'])
+        self.assertIn('re/foo', self.heads())
+
+    def test_a_close_says_why(self):
+        for reason, why in (('   ', 'reason:'), ('a\x1b[2Jline', 'reason:'), ('x' * (githouse.REASON_MAX + 1), 'reason:')):
+            with self.subTest(reason=reason[:10]):
+                self.assertIn(why, self.merge(self.close_order(reason=reason))['why'])
+        no_reason = self.close_order().replace('reason: superseded by re/bar\n', '')
+        self.assertIn('missing: reason', self.merge(no_reason)['why'])
+        with_into = self.close_order() + 'into: main\n'
+        self.assertIn('nothing else', self.merge(with_into)['why'])
+        self.assertIn('re/foo', self.heads())
+
+    def test_a_deploy_branch_never_closes(self):
+        main = self.heads()['main']
+        self.assertIn("the deploy branches don't", self.merge(self.close_order(branch='main', commit=main))['why'])
+        self.assertEqual(self.heads()['main'], main)
+
+    def test_a_merge_order_s_signature_doesn_t_close(self):
+        merge_text = self.order()
+        signature = self.sign(merge_text)
+        close_text = self.close_order(nonce=githouse.parse_order(merge_text)['nonce'])
+        self.assertIn('not signed by', self.merge(close_text, signature)['why'])
+        self.assertIn('re/foo', self.heads())
+
+    def test_a_branch_only_on_github_closes_there(self):
+        self.commit(self.upstream, 'a bump')
+        run('git', 'push', '--quiet', 'origin', 'HEAD:dependabot/bump', cwd=self.upstream)
+        head = self.github_has('dependabot/bump')
+        result = self.merge(self.close_order(branch='dependabot/bump', commit=head))
+        self.assertEqual(result['outcome'], 'closed', result)
+        self.assertEqual(self.github_has('dependabot/bump'), '')
+        self.assertEqual(githouse.refs(self.repo, 'refs/closed/')['dependabot/bump'], head)
+        self.assertIn('no such branch', self.merge(self.close_order(branch='re/nonesuch'))['why'])
+
+    def test_a_pressed_close_is_the_presser_s(self):
+        self.pressed('justin')  # memory-lane's key, in the signers file
+        text = self.close_order(by='memory-lane', **{'for': 'justin'})
+        result = self.merge(text, self.sign(text, key='memory-lane'))
+        self.assertEqual(result['outcome'], 'closed', result)
+        self.assertEqual(self.asked, [['justin']])  # the brakes are asked about the person
+        self.commit(self.work, 'other')
+        self.assertEqual(self.push('re', 'HEAD:re/other')[0], 0)
+        other = self.heads()['re/other']
+        text = self.close_order(by='memory-lane', branch='re/other', commit=other, **{'for': 'skyler'})
+        self.assertEqual(self.merge(text, self.sign(text, key='memory-lane'))['why'], 'skyler may not merge')
+        self.banned = {'justin'}
+        text = self.close_order(by='memory-lane', branch='re/other', commit=other, **{'for': 'justin'})
+        self.assertIn('justin: banned', self.merge(text, self.sign(text, key='memory-lane'))['why'])
+        self.assertIn('re/other', self.heads())
+
+    def test_a_mailed_close_order(self):
+        text = self.close_order()
+        self.assertEqual([r['outcome'] for r in self.mailed((text, self.sign(text)))], ['closed'])
+        self.assertIn('re/foo', githouse.refs(self.repo, 'refs/closed/'))
 
 
 class LimitsTest(unittest.TestCase):

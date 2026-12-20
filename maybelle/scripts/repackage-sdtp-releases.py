@@ -30,8 +30,8 @@ from pathlib import Path
 import yaml
 
 
-DELIVERY_KID_URL = "https://delivery-kid.cryptograss.live"
-IPFS_GATEWAY = "https://ipfs.delivery-kid.cryptograss.live/ipfs"
+DELIVERY_KID_URL = "https://delivery-kid.pickipedia.xyz"
+IPFS_GATEWAY = "https://ipfs.delivery-kid.pickipedia.xyz/ipfs"
 WIKI_API = "https://pickipedia.xyz/api.php"
 NS_RELEASE = 3004
 VAULT_PATH = Path(__file__).resolve().parents[2] / "secrets" / "vault.yml"

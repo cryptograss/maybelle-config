@@ -31,22 +31,22 @@ def test_normalize_cid_lowercases_bafy_and_preserves_qm():
 
 def test_init_segment_has_sdtp_detects_box_and_clean_segments(monkeypatch):
     files = {
-        "https://ipfs.delivery-kid.cryptograss.live/ipfs/QmOld/master.m3u8": (
+        "https://ipfs.delivery-kid.pickipedia.xyz/ipfs/QmOld/master.m3u8": (
             b"#EXTM3U\nstream_720p/playlist.m3u8\nstream_audio/playlist.m3u8\n"
         ),
-        "https://ipfs.delivery-kid.cryptograss.live/ipfs/QmOld/stream_720p/playlist.m3u8": (
+        "https://ipfs.delivery-kid.pickipedia.xyz/ipfs/QmOld/stream_720p/playlist.m3u8": (
             b'#EXTM3U\n#EXT-X-MAP:URI="init_0.mp4"\nseg_0.m4s\n'
         ),
-        "https://ipfs.delivery-kid.cryptograss.live/ipfs/QmOld/stream_720p/init_0.mp4": (
+        "https://ipfs.delivery-kid.pickipedia.xyz/ipfs/QmOld/stream_720p/init_0.mp4": (
             b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x0csdtp\x00\x00\x00\x00"
         ),
-        "https://ipfs.delivery-kid.cryptograss.live/ipfs/QmClean/master.m3u8": (
+        "https://ipfs.delivery-kid.pickipedia.xyz/ipfs/QmClean/master.m3u8": (
             b"#EXTM3U\nstream_720p/playlist.m3u8\n"
         ),
-        "https://ipfs.delivery-kid.cryptograss.live/ipfs/QmClean/stream_720p/playlist.m3u8": (
+        "https://ipfs.delivery-kid.pickipedia.xyz/ipfs/QmClean/stream_720p/playlist.m3u8": (
             b'#EXTM3U\n#EXT-X-MAP:URI="init_0.mp4"\nseg_0.m4s\n'
         ),
-        "https://ipfs.delivery-kid.cryptograss.live/ipfs/QmClean/stream_720p/init_0.mp4": (
+        "https://ipfs.delivery-kid.pickipedia.xyz/ipfs/QmClean/stream_720p/init_0.mp4": (
             b"\x00\x00\x00\x18ftypisom"
         ),
     }
@@ -91,7 +91,7 @@ def test_main_repackages_explicit_cid_and_writes_mapping(monkeypatch, tmp_path, 
     )
     assert rc == 0
     assert len(calls) == 1
-    assert calls[0][0] == "https://delivery-kid.cryptograss.live/enrich/repackage"
+    assert calls[0][0] == "https://delivery-kid.pickipedia.xyz/enrich/repackage"
     assert calls[0][1] == {
         "cid": "QmYacRRA9WjdwwvbcmF8ujYZDvBN9n5m39atTSmoX4fWV1",
         "dry_run": False,

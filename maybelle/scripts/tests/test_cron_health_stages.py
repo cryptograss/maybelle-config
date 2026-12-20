@@ -21,20 +21,22 @@ def iso(hours_ago=0.0):
     return time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - hours_ago * 3600))
 
 
-def stage(name, real_log, tmp_path):
-    """Run one stage's shell as Jenkins would (sh, a workspace), reading tmp_path/log; its exit code and last line."""
+def stage(name, real_log, tmp_path, whole=False):
+    """Run one stage's shell as Jenkins would (sh, a workspace), reading tmp_path/log; its exit code and last line
+    (or, whole, every line)."""
     start = GROOVY.index('sh """', GROOVY.index(f"stage('{name}')")) + 6
     shell = GROOVY[start:GROOVY.index('"""', start)].replace('\\\\$', '$').replace(real_log, str(tmp_path / 'log'))
     done = subprocess.run(['sh', '-c', shell], env={**os.environ, 'WORKSPACE': str(tmp_path)}, capture_output=True, text=True)
     assert (tmp_path / '.alarm' / name).read_text().strip() == str(done.returncode)    # what report-alarm.sh reads
-    return done.returncode, done.stdout.strip().splitlines()[-1]
+    out = done.stdout.strip().splitlines()
+    return done.returncode, out if whole else out[-1]
 
 
 # --- offsite backup ---
 
-def offsite(tmp_path, *lines):
+def offsite(tmp_path, *lines, whole=False):
     (tmp_path / 'log').write_text(''.join(line + '\n' for line in lines))
-    return stage('offsite backup', '/var/log/offsite-backup.log', tmp_path)
+    return stage('offsite backup', '/var/log/offsite-backup.log', tmp_path, whole)
 
 
 def test_offsite_green_on_a_fresh_ok(tmp_path):
@@ -56,6 +58,14 @@ def test_offsite_red_with_no_run_in_26_hours(tmp_path):
 def test_offsite_pending_is_green_for_a_day_only(tmp_path):
     assert offsite(tmp_path, f'{iso(3)} RESULT PENDING installed')[0] == 0
     assert offsite(tmp_path, f'{iso(27)} RESULT PENDING installed')[0] == 1
+
+
+def test_offsite_says_its_last_restore_test(tmp_path):
+    def said(*lines):
+        return [line for line in offsite(tmp_path, *lines, whole=True)[1] if line.startswith('Last restore test: ')]
+    assert said(f'{iso(2)} RESULT OK 7 parts sent') == ['Last restore test: none yet']
+    line = f'{iso(50)} restore test OK: magenta_memory_1.dump, out of the repository and read to the end'
+    assert said(line, f'{iso(2)} RESULT OK 7 parts sent') == [f'Last restore test: {line}']
 
 
 def test_offsite_red_when_it_has_never_run(tmp_path):
