@@ -47,7 +47,7 @@ RUN npm install -g @anthropic-ai/sdk playwright
 # Claude Code, which magenta's Claude turns run on. Pinned: a new model's alias
 # ('fable' for Fable 5.2) arrives with a new version, and unpinned, the build
 # cache held the old one for days. To update it, raise this and redeploy hunter.
-ARG CLAUDE_CODE_VERSION=2.1.322
+ARG CLAUDE_CODE_VERSION=2.1.354
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
 
 # Pi, the open-source harness other agents run on (memory-lane poller/pi_harness.py).
