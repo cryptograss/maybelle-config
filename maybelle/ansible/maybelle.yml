@@ -1753,7 +1753,7 @@
         # Convert host path to container path (/mnt/persist/magenta/backups -> /backups)
         CONTAINER_PATH="/backups/$(basename "$BACKUP_FILE")"
         if [[ "$BACKUP_FILE" == *.nomedia.dump ]]; then
-          # Without the media table's data: its rows list beside it, and the media mirror
+          # The media rows are not in this dump: restore-memory.py takes them from the list beside it and the mirror
           python3 /usr/local/bin/restore-memory.py --dump "$BACKUP_FILE"
         elif [[ "$BACKUP_FILE" == *.dump ]]; then
           # Custom format: use pg_restore with file inside container
