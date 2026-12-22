@@ -611,6 +611,7 @@ class BranchTestTest(Repos):
         patcher = unittest.mock.patch.object(githouse, 'ETC', self.etc)
         patcher.start()
         self.addCleanup(patcher.stop)
+        githouse._ASKED.clear()
 
     def test_a_forwarded_push_is_tested_at_that_commit(self):
         self.commit(self.work, 'the fix')
@@ -640,6 +641,60 @@ class BranchTestTest(Repos):
         (self.etc / 'jenkins.json').write_text(json.dumps({'url': 'http://127.0.0.1:9/'}))
         self.assertFalse(githouse.test_branch('magenta', 're/foo', 'a' * 40))  # logged, never raised
         self.assertIn("Jenkins didn't take the branch test", (self.root / 'githouse.log').read_text())
+
+    # What a merge leaves on main or production (re and magent, 22 Dec 2026: main was red for days, and none of
+    # Jenkins' last 300 runs was on a deploy branch).
+
+    def moved(self, branch, words):
+        """A deploy branch moved here as a merge moves it, GitHub not told yet: its new head."""
+        self.commit(self.work, words)
+        head = run('git', 'rev-parse', 'HEAD', cwd=self.work)[1].strip()
+        run('git', '--git-dir', str(self.repo), 'fetch', '--quiet', str(self.work), 'HEAD')
+        run('git', '--git-dir', str(self.repo), 'update-ref', f'refs/heads/{branch}', head)
+        return head
+
+    def of(self):
+        """[(branch, commit)] Jenkins was asked to test."""
+        asked = [urllib.parse.parse_qs(urllib.parse.urlsplit(path).query) for path, *_ in self.asked]
+        return [(a['BRANCH'][0], a['COMMIT'][0]) for a in asked]
+
+    def test_a_merge_s_result_is_tested_once(self):
+        githouse.round_of(self.repo)
+        self.assertEqual(self.of(), [])  # first seen: noted, not tested
+        head = self.moved('main', 'merged')
+        githouse.round_of(self.repo)  # reconcile sends it to GitHub, and then it's tested
+        self.assertEqual(self.of(), [('main', head)])
+        githouse.round_of(self.repo)
+        self.assertEqual(len(self.asked), 1)
+
+    def test_not_before_github_has_it(self):
+        githouse.round_of(self.repo)
+        head = self.moved('main', 'merged')
+        self.github.rename(self.github.with_suffix('.away'))
+        with self.assertRaises(RuntimeError):
+            githouse.round_of(self.repo)
+        self.assertEqual(self.of(), [])
+        self.github.with_suffix('.away').rename(self.github)
+        githouse.round_of(self.repo)
+        self.assertEqual(self.of(), [('main', head)])
+
+    def test_a_jenkins_that_was_down_is_asked_again(self):
+        githouse.round_of(self.repo)
+        head = self.moved('production', 'merged')
+        with unittest.mock.patch.object(githouse, 'test_branch', return_value=False) as asked:
+            githouse.round_of(self.repo)
+            githouse.round_of(self.repo)
+            self.assertEqual(asked.call_count, 1)  # not every minute
+        githouse._ASKED[('magenta.git', 'production')] -= githouse.ASK_AGAIN
+        githouse.round_of(self.repo)
+        self.assertEqual(self.of(), [('production', head)])
+
+    def test_a_promotion_is_one_test_for_both(self):
+        githouse.round_of(self.repo)
+        head = self.moved('production', 'merged')
+        run('git', '--git-dir', str(self.repo), 'update-ref', 'refs/heads/main', head)
+        githouse.round_of(self.repo)
+        self.assertEqual([commit for _, commit in self.of()], [head])
 
 
 class MergeTest(Repos):

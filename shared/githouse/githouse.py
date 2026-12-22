@@ -72,6 +72,8 @@ meant to be cheap to lose.
   (a redaction test needs them), never the vault's values. `githouse scan` looks through all of history.
 * After a push reaches GitHub, Jenkins' branch-tests job tests exactly that commit, on an agent with no
   secrets (Plan, section 11): /etc/githouse/jenkins.json says where, jenkins_reporter as whom.
+  What a merge makes of main or production is tested too, within a minute of GitHub having it (test_deploys);
+  memory-lane says in #ops when one of those goes red.
 * `githouse mirror`, on hunter: a read-only copy of all of it, fetched from
   maybelle every minute and mounted into every container, so clones are
   instant. Nothing on it needs backing up.
@@ -446,6 +448,39 @@ def test_branch(repo, branch, commit, etc=None):
     except Exception as e:
         log(f'{repo}:{branch}: Jenkins didn\'t take the branch test ({e})')
         return False
+
+
+TESTED = ('main', 'master', 'production')  # the deploy branches tested after each merge (release/* aren't)
+ASK_AGAIN = 600                            # seconds before asking again a Jenkins that didn't take a test
+_ASKED = {}                                # {(repo, branch): when Jenkins last didn't take it}
+
+
+def test_deploys(repo):
+    """After a merge or a promotion, its result tested too: a branch can pass alone and fail merged, and until
+    22 Dec 2026 nothing tested main or production (after() asks only for the pushed branches). Each minute, any
+    TESTED branch whose head isn't refs/tested/<branch> yet is sent to branch-tests, once GitHub has that head
+    (refs/github/), since the agent clones from there: a push GitHub refused waits for reconcile to land it. The
+    ref moves only when Jenkins takes the request, so a Jenkins that was down is asked again. A branch seen for the
+    first time is noted, not tested: what's tested is what merges from then on. [(branch, commit)] asked for."""
+    heads, there, tested = (refs(repo, f'refs/{kind}/') for kind in ('heads', 'github', 'tested'))
+    asked = []
+    for branch in TESTED:
+        head, before = heads.get(branch), tested.get(branch)
+        if head is None or head == before or there.get(branch) != head:
+            continue
+        # A promotion leaves main and production at one commit: one test says it for both.
+        if before is not None and head not in tested.values():
+            waited = time.monotonic() - _ASKED.get((repo.name, branch), -ASK_AGAIN)
+            if waited < ASK_AGAIN:
+                continue
+            if not test_branch(repo.name[:-len('.git')], branch, head):
+                _ASKED[(repo.name, branch)] = time.monotonic()
+                continue
+            asked.append((branch, head))
+        _ASKED.pop((repo.name, branch), None)
+        git(repo, 'update-ref', f'refs/tested/{branch}', head)
+        tested[branch] = head
+    return asked
 
 
 def authorized_keys(keys_dir, pushers, people=None):
@@ -1057,6 +1092,15 @@ def fetch_locked(repo):
         return fetch(repo)
 
 
+def round_of(repo):
+    """One repository's minute: squared with GitHub, then what merged sent to be tested -- outside MERGING, so a
+    Jenkins slow to answer holds up no merge, and after a fetch GitHub didn't answer too."""
+    try:
+        fetch_locked(repo)
+    finally:
+        test_deploys(repo)
+
+
 # --- setting up, and the loops --------------------------------------------------------
 
 def init(full_names, url='https://github.com/{}.git', forward=False):
@@ -1128,7 +1172,7 @@ def loop():
     """On maybelle: the keys as relayed, then each repository squared with GitHub, every minute; merge orders by
     mail meanwhile."""
     threading.Thread(target=orders_loop, daemon=True).start()
-    paced(fetch_locked, before=write_authorized_keys)
+    paced(round_of, before=write_authorized_keys)
 
 
 def mirror_init(full_names, upstream):
