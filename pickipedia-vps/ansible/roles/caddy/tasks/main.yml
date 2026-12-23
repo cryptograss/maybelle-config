@@ -93,6 +93,12 @@
               file_server
           }
 
+          # What people type, and what gets said out loud or printed on a
+          # clip: without the last slash it was the wiki's 404. What it
+          # asks for (?track=...) goes along. Found, not Moved Permanently:
+          # a browser keeps a 301 for good.
+          redir /rabbithole /rabbithole/{?query} 302
+
           # The card a shared Rabbithole link shows (Justin, #connectome,
           # 16 Dec 2026, 03:51Z, of /rabbithole/?track=QmehWUaSJp8v&v: "the
           # social card here oughta say the name of the vid and have an

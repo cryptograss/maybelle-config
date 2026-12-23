@@ -191,6 +191,16 @@ def test_the_doors_there_already_are_as_they_were(host, path):
     assert ask(host, path) == (200, None, APP)
 
 
+@pytest.mark.parametrize('path, to', [
+    ('/rabbithole', '/rabbithole/'),
+    ('/rabbithole?track=QmS3QEZFa1c7&v', '/rabbithole/?track=QmS3QEZFa1c7&v'),
+])
+def test_the_last_slash_is_put_on_for_whoever_leaves_it_off(host, path, to):
+    assert ask(host, path)[:2] == (302, to)
+    # Only that address: a page whose name starts the same is the wiki's.
+    assert ask(host, '/rabbitholes')[0] != 302
+
+
 def test_the_apps_files_are_still_asked_for_under_rabbithole(host):
     assert ask(host, '/rabbithole/assets/main.js') == (200, None, 'a file of the app')
 
