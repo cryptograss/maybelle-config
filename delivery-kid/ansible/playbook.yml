@@ -172,6 +172,9 @@
                 - API_KEY={{ delivery_kid_api_key }}
                 # Signs upload tokens only (app/config.py upload_key): magenta's.
                 - UPLOAD_KEY={{ delivery_kid_upload_key | default('') }}
+                # Pays the gas for ticket stub claims (app/routes/ticket_stubs.py). Off until both are in the vault.
+                - TICKET_STUBS_ADDRESS={{ ticket_stubs_address | default('') }}
+                - TICKET_STUBS_PAYER_KEY={{ ticket_stubs_payer_key | default('') }}
                 - IPFS_API_URL=http://ipfs:5001
                 - IPFS_GATEWAY_URL=https://{{ ipfs_gateway_domain }}
                 - STAGING_DIR=/staging

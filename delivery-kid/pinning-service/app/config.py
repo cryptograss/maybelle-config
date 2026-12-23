@@ -54,6 +54,12 @@ class Settings(BaseSettings):
     # draft_ttl_hours removed — drafts persist until explicitly finalized or deleted
     max_staging_size_gb: int = 10  # Maximum total size of staging directory
 
+    # Paying the gas for ticket stub claims (routes/ticket_stubs.py). Off while either of the first two is empty.
+    ticket_stubs_address: str = ""
+    ticket_stubs_payer_key: str = ""  # a small wallet with a few dollars in it, and no power over the contract
+    ticket_stubs_max_gwei: float = 5  # at 5 gwei and $1,500 an ether, a claim is about 75 cents
+    ethereum_rpc_url: str = "https://ethereum-rpc.publicnode.com"
+
     # CORS
     cors_origins: list[str] = [
         "https://cryptograss.live",
