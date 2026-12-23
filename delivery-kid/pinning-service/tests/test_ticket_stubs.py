@@ -25,6 +25,7 @@ class FakeChain:
 
     def __init__(self):
         self.base_fee = GWEI // 3
+        self.gas = 101_000
         self.refuses = None      # the contract's words
         self.fails = {}          # method -> error, for a node or a wallet in trouble
         self.mined = set()
@@ -36,12 +37,12 @@ class FakeChain:
         await asyncio.sleep(0)
         if method in self.fails:
             raise ticket_stubs.RpcError(self.fails[method])
-        if method == "eth_call":
+        if method == "eth_estimateGas":
             self.asked = params[0]
             if self.refuses:
                 data = "0x08c379a0" + encode(["string"], [self.refuses]).hex()
                 raise ticket_stubs.RpcError({"code": 3, "message": "execution reverted", "data": data})
-            return "0x"
+            return hex(self.gas)
         if method == "eth_getBlockByNumber":
             return {"baseFeePerGas": hex(self.base_fee)}
         if method == "eth_getTransactionCount":
@@ -136,7 +137,65 @@ def test_scanning_again_unsticks_a_payment_rather_than_queueing_behind_it(chain,
         assert again[price] >= first[price] * 1.1
     # The next fan still goes to the end of the line.
     client.post("/ticket-stubs/claim", json={**CLAIM, "stub": 175})
-    assert _sent(chain.sent[3])["nonce"] == 9
+    assert _sent(chain.sent[-1])["nonce"] == 9
+
+
+def test_whoever_comes_next_pushes_the_payments_stuck_ahead_of_them(chain, monkeypatch):
+    # Three fans claimed and the price jumped. The first two went home, thinking it was done.
+    client = client_for()
+    for stub in (173, 174, 175):
+        client.post("/ticket-stubs/claim", json={**CLAIM, "stub": stub})
+    chain.pending_nonce = 10
+    chain.base_fee *= 4
+    later(monkeypatch, ticket_stubs.GIVE_UP_SECONDS + 1)
+    client.post("/ticket-stubs/claim", json={**CLAIM, "stub": 175})
+    before, pushed = list(map(_sent, chain.sent[:3])), list(map(_sent, chain.sent[3:]))
+    assert [payment["nonce"] for payment in pushed] == [7, 8, 9]
+    # Each is the same claim as before, with enough on it to land.
+    assert [payment["data"] for payment in pushed] == [payment["data"] for payment in before]
+    assert all(payment["maxFeePerGas"] >= chain.base_fee for payment in pushed)
+    # A new fan doesn't push them all again a moment later.
+    client.post("/ticket-stubs/claim", json={**CLAIM, "stub": 176})
+    assert [_sent(raw)["nonce"] for raw in chain.sent[6:]] == [10]
+
+
+def test_a_payment_that_landed_is_left_alone(chain, monkeypatch):
+    client = client_for()
+    client.post("/ticket-stubs/claim", json=CLAIM)
+    chain.mined_nonce = chain.pending_nonce = 8  # and its fan never came back to check
+    later(monkeypatch, ticket_stubs.GIVE_UP_SECONDS + 1)
+    client.post("/ticket-stubs/claim", json={**CLAIM, "stub": 174})
+    assert [_sent(raw)["nonce"] for raw in chain.sent] == [7, 8]
+
+
+def test_scanning_again_can_name_another_wallet(chain, monkeypatch):
+    client = client_for()
+    client.post("/ticket-stubs/claim", json=CLAIM)
+    chain.pending_nonce = 8
+    later(monkeypatch, ticket_stubs.GIVE_UP_SECONDS + 1)
+    client.post("/ticket-stubs/claim", json={**CLAIM, "to": "0x" + "cd" * 20})
+    assert _sent(chain.sent[1])["nonce"] == 7 and "cd" * 20 in chain.sent[1]
+
+
+def test_a_push_that_fails_doesnt_stop_the_fan_who_asked(chain, monkeypatch):
+    client = client_for()
+    client.post("/ticket-stubs/claim", json=CLAIM)
+    chain.pending_nonce = 8
+    later(monkeypatch, ticket_stubs.GIVE_UP_SECONDS + 1)
+
+    async def fails(*args):
+        raise ticket_stubs.RpcError({"message": "replacement transaction underpriced"})
+    monkeypatch.setattr(ticket_stubs, "_push", fails)
+    assert client.post("/ticket-stubs/claim", json={**CLAIM, "stub": 174}).status_code == 200
+    assert _sent(chain.sent[1])["nonce"] == 8
+
+
+def test_the_gas_we_allow_follows_what_ethereum_charges(chain):
+    client = client_for()
+    client.post("/ticket-stubs/claim", json=CLAIM)
+    chain.gas = 370_000  # the Amsterdam upgrade
+    client.post("/ticket-stubs/claim", json={**CLAIM, "stub": 174})
+    assert [_sent(raw)["gas"] for raw in chain.sent] == [126_250, 462_500]
 
 
 def test_unsticking_never_goes_over_the_most_we_pay(chain, monkeypatch):
@@ -207,7 +266,7 @@ def test_we_wait_out_a_dear_day(chain):
 
 @pytest.mark.parametrize("method, message", [
     ("eth_sendRawTransaction", "insufficient funds for gas * price + value"),
-    ("eth_call", "rate limited"),
+    ("eth_estimateGas", "rate limited"),
 ])
 def test_our_trouble_isnt_blamed_on_the_stub(chain, method, message):
     chain.fails[method] = {"code": -32000, "message": message}
