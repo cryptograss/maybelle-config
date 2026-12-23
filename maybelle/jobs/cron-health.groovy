@@ -215,23 +215,75 @@ pipelineJob('cron-health') {
                             }
                         }
 
-                        // Free space where the backups, postgres, ipfs and glitchtip all live.
-                        // 2 Nov 2026 it reached 100% with no warning and took memory search down.
+                        // maybelle's two disks, as check-maybelle-disk.sh reads them on the host (maybelle.yml); it decides
+                        // RED and OK. The root disk: Jenkins, Docker's images and containers.
                         stage('maybelle disk') {
                             steps {
                                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                                     sh """
                                         mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/maybelle disk"' EXIT
-                                        ALARM=90
+                                        LOG="/var/log/maybelle-disk.log"
+                                        DISK="/"
+                                        STALE_MINUTES=20
+
                                         echo "=== maybelle disk ==="
-                                        PCT=\\$(df -P /mnt/persist | awk 'NR==2 {gsub("%",""); print \\$5}')
-                                        df -h /mnt/persist | tail -1
-                                        if [ "\\$PCT" -ge "\\$ALARM" ]; then
-                                            echo "FAIL: /mnt/persist at \\${PCT}% (alarm at \\${ALARM}%)"
-                                            du -xhd1 /mnt/persist 2>/dev/null | sort -rh | head -6
+                                        LAST=\\$(grep -F " disk=\\$DISK " "\\$LOG" 2>/dev/null | tail -1 || true)
+                                        if [ -z "\\$LAST" ]; then
+                                            echo "FAIL: nothing about \\$DISK in \\$LOG: check-maybelle-disk.sh has never run"
                                             exit 1
                                         fi
-                                        echo "OK"
+                                        LAST_EPOCH=\\$(date -d "\\$(echo "\\$LAST" | cut -d' ' -f1)" +%s 2>/dev/null || echo 0)
+                                        AGE=\\$(( (\\$(date +%s) - LAST_EPOCH) / 60 ))
+                                        echo "Last check: \\$LAST (\\$AGE min ago)"
+                                        if [ "\\$AGE" -gt "\\$STALE_MINUTES" ]; then
+                                            echo "FAIL: check-maybelle-disk.sh hasn't run for \\$AGE min"
+                                            exit 1
+                                        fi
+                                        case "\\$LAST" in
+                                            *" OK disk="*) echo "OK" ;;
+                                            *)
+                                                WHAT=\\$(grep ' WHAT ' "\\$LOG" | tail -1 | cut -d' ' -f1)
+                                                [ -z "\\$WHAT" ] || [ "\\$DISK" != / ] || grep -F "\\$WHAT WHAT " "\\$LOG" | cut -d' ' -f3-
+                                                echo "FAIL: \\$LAST"
+                                                exit 1 ;;
+                                        esac
+                                    """
+                                }
+                            }
+                        }
+
+                        // The volume: the backups, postgres, githouse and glitchtip. 2 Nov 2026 it reached 100% with no
+                        // warning and took memory search down.
+                        stage('maybelle volume') {
+                            steps {
+                                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                                    sh """
+                                        mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/maybelle volume"' EXIT
+                                        LOG="/var/log/maybelle-disk.log"
+                                        DISK="/mnt/persist"
+                                        STALE_MINUTES=20
+
+                                        echo "=== maybelle volume ==="
+                                        LAST=\\$(grep -F " disk=\\$DISK " "\\$LOG" 2>/dev/null | tail -1 || true)
+                                        if [ -z "\\$LAST" ]; then
+                                            echo "FAIL: nothing about \\$DISK in \\$LOG: check-maybelle-disk.sh has never run"
+                                            exit 1
+                                        fi
+                                        LAST_EPOCH=\\$(date -d "\\$(echo "\\$LAST" | cut -d' ' -f1)" +%s 2>/dev/null || echo 0)
+                                        AGE=\\$(( (\\$(date +%s) - LAST_EPOCH) / 60 ))
+                                        echo "Last check: \\$LAST (\\$AGE min ago)"
+                                        if [ "\\$AGE" -gt "\\$STALE_MINUTES" ]; then
+                                            echo "FAIL: check-maybelle-disk.sh hasn't run for \\$AGE min"
+                                            exit 1
+                                        fi
+                                        case "\\$LAST" in
+                                            *" OK disk="*) echo "OK" ;;
+                                            *)
+                                                WHAT=\\$(grep ' WHAT ' "\\$LOG" | tail -1 | cut -d' ' -f1)
+                                                [ -z "\\$WHAT" ] || [ "\\$DISK" != / ] || grep -F "\\$WHAT WHAT " "\\$LOG" | cut -d' ' -f3-
+                                                echo "FAIL: \\$LAST"
+                                                exit 1 ;;
+                                        esac
                                     """
                                 }
                             }

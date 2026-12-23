@@ -200,6 +200,17 @@
         owner: 1000
         group: 1000
 
+    # Every deploy rebuilds images, and the ones they replace stay on the root disk, untagged, until something
+    # removes them: nothing here did. maybelle-disk-reclaim's prune hasn't run since Jenkins lost the Docker
+    # socket. Root read 108G at 02:50Z and 119G at 07:15Z on 19 Dec 2026, with one deploy between (connectome-archive
+    # #2 and #3), and 131G, 91%, on the 23rd. Before the builds, so a nearly full disk has room for them; again at the end,
+    # for the images this deploy replaces. `prune -f` takes only untagged images that no container uses.
+    - name: Remove images earlier deploys left behind
+      command: docker image prune -f
+      register: images_pruned_before
+      changed_when: "'Total reclaimed space: 0B' not in images_pruned_before.stdout"
+      failed_when: false
+
     - name: Build Jenkins Docker image
       docker_image:
         name: cryptograss-jenkins
@@ -384,6 +395,7 @@
         - /var/log/vault-password-sweep.log
         - /var/log/offsite-backup.log
         - /var/log/hunter-disk.log
+        - /var/log/maybelle-disk.log
 
     - name: Remove log paths if they are directories
       file:
@@ -405,6 +417,7 @@
         - /var/log/vault-password-sweep.log
         - /var/log/offsite-backup.log
         - /var/log/hunter-disk.log
+        - /var/log/maybelle-disk.log
 
     # Jenkins' git trusts githouse's repositories: a system config file, mounted read-only at /etc/gitconfig
     # (the image has none). githouse's git user owns /srv/git, and git won't read another user's repository
@@ -450,6 +463,7 @@
           - "/var/log/vault-password-sweep.log:/var/log/vault-password-sweep.log:ro"
           - "/var/log/offsite-backup.log:/var/log/offsite-backup.log:ro"
           - "/var/log/hunter-disk.log:/var/log/hunter-disk.log:ro"
+          - "/var/log/maybelle-disk.log:/var/log/maybelle-disk.log:ro"
           # githouse's repositories, read-only: the trusted jobs (pickipedia, arthel) build from them, not from
           # GitHub (the flip, Cryptograss:Moods/ramp/Plan, section 6). memory-lane mounts them the same way.
           - "{{ githouse_dir }}/git:/srv/git:ro"
@@ -2250,6 +2264,61 @@
       changed_when: false
       failed_when: false
 
+    # maybelle's own two disks, read on the host: from inside the Jenkins container `df /mnt/persist` answers for
+    # the container's root, so the volume under postgres and the dumps went unwatched, and the alarm named the
+    # wrong disk (23 Dec 2026). RED from 90%, and OK again only under 88%, so a build's temporary files don't turn
+    # it red and green all morning. From 85% on the root disk it also says, hourly, what is using it.
+    - name: Maybelle disk check script
+      copy:
+        dest: /usr/local/bin/check-maybelle-disk.sh
+        mode: '0750'
+        content: |
+          #!/bin/bash
+          LOG=/var/log/maybelle-disk.log
+          exec 9>/run/check-maybelle-disk.lock
+          flock -n 9 || exit 0
+          now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+          if [ -f "$LOG" ] && [ "$(wc -l < "$LOG")" -gt 6000 ]; then
+              tail -n 4000 "$LOG" > "$LOG.tmp" && cat "$LOG.tmp" > "$LOG"
+              rm -f "$LOG.tmp"
+          fi
+          for DISK in / /mnt/persist; do
+              LINE=$(mountpoint -q "$DISK" && df -Ph "$DISK" 2>/dev/null \
+                  | awk 'NR==2 {gsub("%","",$5); printf "pct=%s used=%s avail=%s size=%s", $5, $3, $4, $2}')
+              PCT=$(printf '%s' "$LINE" | sed -n 's/^pct=\([0-9][0-9]*\) .*/\1/p')
+              if [ -z "$PCT" ]; then
+                  echo "$(now) UNREADABLE disk=$DISK not mounted, or df gave nothing" >> "$LOG"
+                  continue
+              fi
+              RED_AT=90
+              grep -F " disk=$DISK " "$LOG" 2>/dev/null | grep -E ' (OK|RED) ' | tail -1 | grep -q ' RED ' && RED_AT=88
+              STATE=OK
+              [ "$PCT" -ge "$RED_AT" ] && STATE=RED
+              echo "$(now) $STATE disk=$DISK $LINE" >> "$LOG"
+              [ "$DISK" = / ] && ROOT_PCT=$PCT
+          done
+          [ "${ROOT_PCT:-0}" -ge 85 ] && [ -z "$READING_ONLY" ] || exit 0
+          LAST_WHAT=$(grep ' WHAT ' "$LOG" | tail -1 | cut -d' ' -f1)
+          [ $(( $(date +%s) - $(date -d "${LAST_WHAT:-1970-01-01}" +%s) )) -ge 3600 ] || exit 0
+          AT=$(now)
+          {
+              timeout 120 docker system df 2>&1
+              nice -n 19 timeout 600 du -xhd2 /var 2>/dev/null | sort -rh | head -12
+          } | sed "s|^|$AT WHAT |" >> "$LOG"
+
+    - name: Cronjob to check maybelle's disks
+      ansible.builtin.cron:
+        name: "check maybelle disks"
+        minute: "*/5"
+        job: "/usr/local/bin/check-maybelle-disk.sh"
+
+    - name: Run maybelle disk check once now so cron-health has a reading
+      command: /usr/local/bin/check-maybelle-disk.sh
+      environment:
+        READING_ONLY: "1"   # du over /var can take minutes: the cron's to wait for, not the deploy's
+      changed_when: false
+      failed_when: false
+
     - name: Clean up old scrubber secrets directory if exists
       file:
         path: /mnt/persist/scrubber-secrets
@@ -2448,6 +2517,30 @@
           {% endif %}
 
     # IPFS/Pinning service removed - now handled by delivery-kid
+
+    # Last, once every container runs its new image: what they ran until now is untagged and unused.
+    - name: Remove the images this deploy replaced
+      command: docker image prune -f
+      register: images_pruned_after
+      changed_when: "'Total reclaimed space: 0B' not in images_pruned_after.stdout"
+      failed_when: false
+
+    # Capped, not emptied, so the next deploy still builds from cache (as hunter's does).
+    - name: Trim the build cache
+      command: docker builder prune -f --keep-storage 5GB
+      register: build_cache_trim
+      changed_when: false
+      failed_when: false
+
+    - name: What Docker keeps on disk now
+      command: docker system df
+      register: docker_disk
+      changed_when: false
+      failed_when: false
+
+    - name: Say what the cleanup gave back
+      debug:
+        msg: "{{ (images_pruned_before.stdout_lines | default([]))[-1:] + (images_pruned_after.stdout_lines | default([]))[-1:] + (build_cache_trim.stdout_lines | default([]))[-1:] + (docker_disk.stdout_lines | default([])) }}"
 
   handlers:
     # A plain restart of the container that's there. Not docker_container with only a name: on 11 Nov 01:14Z

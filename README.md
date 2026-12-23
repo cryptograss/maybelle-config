@@ -83,6 +83,9 @@ This separation means a compromised Jenkins cannot directly push to production -
 - Deploy log: `/var/log/nfs-deploy.log`
 - Its freshness is checked by the `cron-health` Jenkins job
 
+## Disks
+`check-maybelle-disk.sh`, on maybelle every 5 minutes, writes how full `/` and `/mnt/persist` are to `/var/log/maybelle-disk.log`, and once an hour from 85% on `/`, what is using it. `cron-health` goes red from 90% and green again under 88% ("maybelle disk" is `/`, "maybelle volume" is `/mnt/persist`). Each deploy removes the images it replaced.
+
 ## Backup System
 
 Memory Lane database backups run automatically:
