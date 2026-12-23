@@ -5,8 +5,10 @@ import asyncio
 import pytest
 from eth_abi import encode
 from eth_account import Account
+from eth_account.typed_transactions import TypedTransaction
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from hexbytes import HexBytes
 
 from app.config import Settings, get_settings
 from app.routes import ticket_stubs
@@ -27,7 +29,8 @@ class FakeChain:
         self.fails = {}          # method -> error, for a node or a wallet in trouble
         self.mined = set()
         self.sent = []
-        self.pending_nonce = 7
+        self.pending_nonce = 7   # what it says it has, which can be behind
+        self.mined_nonce = 7
 
     async def __call__(self, settings, method, *params):
         await asyncio.sleep(0)
@@ -42,7 +45,7 @@ class FakeChain:
         if method == "eth_getBlockByNumber":
             return {"baseFeePerGas": hex(self.base_fee)}
         if method == "eth_getTransactionCount":
-            return hex(self.pending_nonce)
+            return hex(self.mined_nonce if params[1] == "latest" else self.pending_nonce)
         if method == "eth_getTransactionReceipt":
             return {"status": "0x1"} if params[0] in self.mined else None
         if method == "eth_sendRawTransaction":
@@ -56,7 +59,6 @@ def chain(monkeypatch):
     fake = FakeChain()
     monkeypatch.setattr(ticket_stubs, "_rpc", fake)
     monkeypatch.setattr(ticket_stubs, "_on_the_way", {})
-    monkeypatch.setattr(ticket_stubs, "_last_nonce", (-1, 0.0))
     monkeypatch.setattr(ticket_stubs, "_paying", asyncio.Lock())
     return fake
 
@@ -67,6 +69,10 @@ def client_for(**settings) -> TestClient:
     values = {"ticket_stubs_address": CONTRACT, "ticket_stubs_payer_key": KEY, **settings}
     app.dependency_overrides[get_settings] = lambda: Settings(**values)
     return TestClient(app)
+
+
+def _sent(raw: str) -> dict:
+    return TypedTransaction.from_bytes(HexBytes(raw)).as_dict()
 
 
 def test_a_good_claim_is_sent_from_our_wallet(chain):
@@ -112,40 +118,83 @@ def test_once_mined_the_chain_decides(chain):
     assert len(chain.sent) == 1
 
 
-def test_a_payment_that_never_lands_doesnt_block_the_stub_for_good(chain, monkeypatch):
+def later(monkeypatch, seconds):
+    now = ticket_stubs.time.time() + seconds
+    monkeypatch.setattr(ticket_stubs.time, "time", lambda: now)
+
+
+def test_scanning_again_unsticks_a_payment_rather_than_queueing_behind_it(chain, monkeypatch):
     client = client_for()
     client.post("/ticket-stubs/claim", json=CLAIM)
-    later = ticket_stubs.time.time() + ticket_stubs.GIVE_UP_SECONDS + 1
-    monkeypatch.setattr(ticket_stubs.time, "time", lambda: later)
+    client.post("/ticket-stubs/claim", json={**CLAIM, "stub": 174})  # waits behind it
+    chain.pending_nonce = 9
+    later(monkeypatch, ticket_stubs.GIVE_UP_SECONDS + 1)
+    assert client.post("/ticket-stubs/claim", json=CLAIM).status_code == 200
+    first, behind, again = map(_sent, chain.sent)
+    assert (first["nonce"], behind["nonce"], again["nonce"]) == (7, 8, 7)
+    for price in ("maxFeePerGas", "maxPriorityFeePerGas"):  # or nodes refuse the replacement
+        assert again[price] >= first[price] * 1.1
+    # The next fan still goes to the end of the line.
+    client.post("/ticket-stubs/claim", json={**CLAIM, "stub": 175})
+    assert _sent(chain.sent[3])["nonce"] == 9
+
+
+def test_unsticking_never_goes_over_the_most_we_pay(chain, monkeypatch):
+    client = client_for()
+    chain.base_fee = 3 * GWEI
     client.post("/ticket-stubs/claim", json=CLAIM)
-    assert len(chain.sent) == 2
+    chain.pending_nonce = 8
+    later(monkeypatch, ticket_stubs.GIVE_UP_SECONDS + 1)
+    assert client.post("/ticket-stubs/claim", json=CLAIM).status_code == 503
+    assert len(chain.sent) == 1
+
+
+def test_a_payment_the_chain_lost_is_not_mistaken_for_the_one_that_took_its_number(chain, monkeypatch):
+    client = client_for()
+    client.post("/ticket-stubs/claim", json=CLAIM)
+    later(monkeypatch, 61)  # and the node never counted it: 7 is free again
+    client.post("/ticket-stubs/claim", json={**CLAIM, "stub": 174})
+    assert _sent(chain.sent[1])["nonce"] == 7
+    # So 173 is a new payment, not a replacement for 174's.
+    client.post("/ticket-stubs/claim", json=CLAIM)
+    assert _sent(chain.sent[2])["nonce"] == 8
+
+
+def test_a_lost_payment_doesnt_hold_up_a_rush(chain, monkeypatch):
+    # The node lost 173's, which had number 7, and fans kept claiming, never a minute apart.
+    client = client_for()
+    for stub in (173, 174, 175, 176):
+        assert client.post("/ticket-stubs/claim", json={**CLAIM, "stub": stub}).status_code == 200
+        later(monkeypatch, 25)
+    # 176 came 75 seconds after 173, so it fills the hole and frees the two between.
+    assert [_sent(raw)["nonce"] for raw in chain.sent] == [7, 8, 9, 7]
+
+
+def test_scanning_again_from_behind_a_hole_fills_it(chain, monkeypatch):
+    client = client_for()
+    for stub in (173, 174):
+        client.post("/ticket-stubs/claim", json={**CLAIM, "stub": stub})
+    later(monkeypatch, ticket_stubs.GIVE_UP_SECONDS + 1)
+    client.post("/ticket-stubs/claim", json={**CLAIM, "stub": 174})  # 173's was lost, and its fan went home
+    assert _sent(chain.sent[2])["nonce"] == 7
 
 
 def test_claims_in_a_row_get_their_own_nonces_when_the_node_is_behind(chain):
     client = client_for()
     for stub in (173, 174, 175):
         assert client.post("/ticket-stubs/claim", json={**CLAIM, "stub": stub}).status_code == 200
-    from eth_account.typed_transactions import TypedTransaction
-    from hexbytes import HexBytes
-    nonces = [TypedTransaction.from_bytes(HexBytes(raw)).as_dict()["nonce"] for raw in chain.sent]
-    assert nonces == [7, 8, 9]
-
-
-def _offer(raw):
-    from eth_account.typed_transactions import TypedTransaction
-    from hexbytes import HexBytes
-    return TypedTransaction.from_bytes(HexBytes(raw)).as_dict()["maxFeePerGas"]
+    assert [_sent(raw)["nonce"] for raw in chain.sent] == [7, 8, 9]
 
 
 def test_a_rush_of_claims_doesnt_tie_up_the_wallet(chain):
     # Each claim holds gas limit x this price of our balance until it is mined, so it follows the day's price...
     client = client_for()
     client.post("/ticket-stubs/claim", json=CLAIM)
-    assert _offer(chain.sent[0]) == chain.base_fee * 3 + ticket_stubs.MAX_TIP
+    assert _sent(chain.sent[0])["maxFeePerGas"] == chain.base_fee * 3 + ticket_stubs.MAX_TIP
     # ...and never goes over the most we pay.
     chain.base_fee = 3 * GWEI
     client.post("/ticket-stubs/claim", json={**CLAIM, "stub": 174})
-    assert _offer(chain.sent[1]) == 5 * GWEI
+    assert _sent(chain.sent[1])["maxFeePerGas"] == 5 * GWEI
 
 
 def test_we_wait_out_a_dear_day(chain):

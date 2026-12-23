@@ -14,6 +14,7 @@ Off until the contract's address and the wallet's key are both in the vault.
 import asyncio
 import logging
 import time
+from typing import NamedTuple
 
 import httpx
 from eth_abi import decode, encode
@@ -32,8 +33,10 @@ CHAIN_ID = 1
 GAS_LIMIT = 150_000
 GWEI = 10**9
 MAX_TIP = GWEI // 10
-# After this long, a payment nobody has mined no longer holds up another try.
+# After this long unmined, scanning the stub again offers more for the same payment.
 GIVE_UP_SECONDS = 15 * 60
+# How long a public node can take to notice what we just sent.
+SETTLE_SECONDS = 60
 
 # What the contract says when it refuses, and what a fan is told.
 REFUSALS = {
@@ -56,11 +59,18 @@ class RpcError(Exception):
         self.data = error.get("data")
 
 
-# The payments on their way, by stub, and the last number (nonce) used. One process serves this, so memory is enough:
+# The payments on their way, by stub. One process serves this, so memory is enough:
 # after a restart, the test run and the chain's own count say the same thing as soon as the payment is mined.
+class Payment(NamedTuple):
+    transaction: str
+    at: float
+    nonce: int
+    offer: int
+    tip: int
+
+
 _paying = asyncio.Lock()
-_on_the_way: dict[int, tuple[str, float]] = {}
-_last_nonce: tuple[int, float] = (-1, 0.0)
+_on_the_way: dict[int, Payment] = {}
 
 
 async def _rpc(settings: Settings, method: str, *params):
@@ -100,26 +110,23 @@ async def _test_run(settings: Settings, transaction: dict) -> None:
         raise HTTPException(status_code=400, detail=told)
 
 
-async def _is_still_on_the_way(settings: Settings, stub: int) -> str | None:
-    sent, at = _on_the_way.get(stub, (None, 0.0))
-    if sent is None:
-        return None
-    if time.time() - at > GIVE_UP_SECONDS or await _rpc(settings, "eth_getTransactionReceipt", sent):
+async def _still_on_the_way(settings: Settings, stub: int) -> Payment | None:
+    payment = _on_the_way.get(stub)
+    if payment and await _rpc(settings, "eth_getTransactionReceipt", payment.transaction):
         del _on_the_way[stub]
         return None
-    return sent
+    return payment
 
 
 async def _pay(settings: Settings, claim: Claim) -> str:
-    global _last_nonce
     payer = Account.from_key(settings.ticket_stubs_payer_key)
     contract = to_checksum_address(settings.ticket_stubs_address)
     data = _calldata(claim)
 
     async with _paying:
-        sent = await _is_still_on_the_way(settings, claim.stub)
-        if sent:
-            return sent
+        stuck = await _still_on_the_way(settings, claim.stub)
+        if stuck and time.time() - stuck.at <= GIVE_UP_SECONDS:
+            return stuck.transaction
         await _test_run(settings, {"from": payer.address, "to": contract, "data": data, "gas": hex(GAS_LIMIT)})
 
         most = int(settings.ticket_stubs_max_gwei * GWEI)
@@ -133,18 +140,34 @@ async def _pay(settings: Settings, claim: Claim) -> str:
         # Until a claim is mined, a node holds its whole gas limit at this price against the wallet, and refuses the
         # next claim once the balance is spoken for. So offer what the next blocks could cost, not the most we'd pay:
         # at 5 gwei that is over a dollar a claim, and a rush of fans would use up a few dollars in one block.
-        offer = min(most, base * 3 + MAX_TIP)
-        nonce = int(await _rpc(settings, "eth_getTransactionCount", payer.address, "pending"), 16)
-        last, at = _last_nonce
-        if time.time() - at < 60:  # a public node can be a moment behind on what we just sent
-            nonce = max(nonce, last + 1)
+        offer, tip = min(most, base * 3 + MAX_TIP), MAX_TIP
+        mined, held = [int(await _rpc(settings, "eth_getTransactionCount", payer.address, block), 16)
+                       for block in ("latest", "pending")]
+        # The chain takes a wallet's payments in order, by number (nonce), so everybody after a stuck or a lost one
+        # waits for it.
+        if stuck and mined <= stuck.nonce < held:
+            # Stuck: the node still has it. This one takes its number, and only one of the two can ever land. Nodes
+            # want a tenth more than before for that, on both prices.
+            nonce = stuck.nonce
+            offer, tip = max(offer, stuck.offer * 9 // 8 + 1), max(tip, stuck.tip * 9 // 8 + 1)
+            if offer > most:
+                logger.error("Ticket stub %d is stuck, and unsticking it costs over %.2f gwei", claim.stub, most / GWEI)
+                raise HTTPException(status_code=503, detail=NOT_NOW)
+        else:
+            # The first number the node has nothing for. If we used it a moment ago, the node is only behind; if it
+            # was longer, that payment is lost, and this one fills the hole it left.
+            just_used = {payment.nonce for payment in _on_the_way.values() if time.time() - payment.at < SETTLE_SECONDS}
+            nonce = held
+            while nonce in just_used:
+                nonce += 1
+            for lost in [stub for stub, payment in _on_the_way.items() if payment.nonce == nonce]:
+                del _on_the_way[lost]
         signed = payer.sign_transaction({
             "type": 2, "chainId": CHAIN_ID, "nonce": nonce, "to": contract, "value": 0, "data": data,
-            "gas": GAS_LIMIT, "maxFeePerGas": offer, "maxPriorityFeePerGas": MAX_TIP,
+            "gas": GAS_LIMIT, "maxFeePerGas": offer, "maxPriorityFeePerGas": tip,
         })
         sent = await _rpc(settings, "eth_sendRawTransaction", "0x" + bytes(signed.raw_transaction).hex())
-        _last_nonce = (nonce, time.time())
-        _on_the_way[claim.stub] = (sent, time.time())
+        _on_the_way[claim.stub] = Payment(sent, time.time(), nonce, offer, tip)
         logger.info("Ticket stub %d claimed to %s: %s", claim.stub, claim.to, sent)
         return sent
 
