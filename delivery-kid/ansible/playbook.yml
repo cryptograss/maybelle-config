@@ -172,6 +172,9 @@
                 - API_KEY={{ delivery_kid_api_key }}
                 # Signs upload tokens only (app/config.py upload_key): magenta's.
                 - UPLOAD_KEY={{ delivery_kid_upload_key | default('') }}
+                # Pays the gas for ticket stub claims (app/routes/ticket_stubs.py). Off until both are in the vault.
+                - TICKET_STUBS_ADDRESS={{ ticket_stubs_address | default('') }}
+                - TICKET_STUBS_PAYER_KEY={{ ticket_stubs_payer_key | default('') }}
                 - IPFS_API_URL=http://ipfs:5001
                 - IPFS_GATEWAY_URL=https://{{ ipfs_gateway_domain }}
                 - STAGING_DIR=/staging
@@ -496,6 +499,8 @@
                   reverse_proxy /download/* localhost:3001
                   # How long each Rabbithole play took to be heard (app/routes/plays.py; Justin, #rabbithole, 18 Dec 2026).
                   reverse_proxy /plays* localhost:3001
+                  # A fan's signed ticket stub claim, whose gas we pay (app/routes/ticket_stubs.py).
+                  reverse_proxy /ticket-stubs/* localhost:3001
                   # The front page is Rabbithole's now (rabbithole src/deliveries; Justin, #rabbithole,
                   # 15 Dec 2026: come in by delivery-kid and "end up in exactly the same state as if you
                   # had played it through rabbithole/bacon"). The addresses this host gave out from 11 to
