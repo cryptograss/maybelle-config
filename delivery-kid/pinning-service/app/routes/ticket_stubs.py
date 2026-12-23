@@ -130,13 +130,17 @@ async def _pay(settings: Settings, claim: Claim) -> str:
                            claim.stub, base / GWEI, most / GWEI)
             raise HTTPException(status_code=503, detail="Ethereum is expensive right now. Your stub is safe: try again in a few hours.")
 
+        # Until a claim is mined, a node holds its whole gas limit at this price against the wallet, and refuses the
+        # next claim once the balance is spoken for. So offer what the next blocks could cost, not the most we'd pay:
+        # at 5 gwei that is over a dollar a claim, and a rush of fans would use up a few dollars in one block.
+        offer = min(most, base * 3 + MAX_TIP)
         nonce = int(await _rpc(settings, "eth_getTransactionCount", payer.address, "pending"), 16)
         last, at = _last_nonce
         if time.time() - at < 60:  # a public node can be a moment behind on what we just sent
             nonce = max(nonce, last + 1)
         signed = payer.sign_transaction({
             "type": 2, "chainId": CHAIN_ID, "nonce": nonce, "to": contract, "value": 0, "data": data,
-            "gas": GAS_LIMIT, "maxFeePerGas": most, "maxPriorityFeePerGas": MAX_TIP,
+            "gas": GAS_LIMIT, "maxFeePerGas": offer, "maxPriorityFeePerGas": MAX_TIP,
         })
         sent = await _rpc(settings, "eth_sendRawTransaction", "0x" + bytes(signed.raw_transaction).hex())
         _last_nonce = (nonce, time.time())

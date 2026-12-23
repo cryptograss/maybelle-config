@@ -140,6 +140,7 @@ def test_the_front_page_goes_where_the_playbook_says():
 @pytest.mark.parametrize('path', [
     '/health', '/download/' + CID + '/audio', '/peaks/' + CID, '/local-pins', '/releases',
     '/webseed/' + CID + '/a-record/01.flac',
+    '/ticket-stubs/claim',
 ])
 def test_the_service_keeps_its_paths(host, path):
     # Nothing is listening behind Caddy here, so a path that is still handed on answers 502.

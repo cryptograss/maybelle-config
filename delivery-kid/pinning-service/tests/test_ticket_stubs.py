@@ -131,6 +131,23 @@ def test_claims_in_a_row_get_their_own_nonces_when_the_node_is_behind(chain):
     assert nonces == [7, 8, 9]
 
 
+def _offer(raw):
+    from eth_account.typed_transactions import TypedTransaction
+    from hexbytes import HexBytes
+    return TypedTransaction.from_bytes(HexBytes(raw)).as_dict()["maxFeePerGas"]
+
+
+def test_a_rush_of_claims_doesnt_tie_up_the_wallet(chain):
+    # Each claim holds gas limit x this price of our balance until it is mined, so it follows the day's price...
+    client = client_for()
+    client.post("/ticket-stubs/claim", json=CLAIM)
+    assert _offer(chain.sent[0]) == chain.base_fee * 3 + ticket_stubs.MAX_TIP
+    # ...and never goes over the most we pay.
+    chain.base_fee = 3 * GWEI
+    client.post("/ticket-stubs/claim", json={**CLAIM, "stub": 174})
+    assert _offer(chain.sent[1]) == 5 * GWEI
+
+
 def test_we_wait_out_a_dear_day(chain):
     chain.base_fee = 4 * GWEI  # with room to climb, over the 5 we pay
     response = client_for().post("/ticket-stubs/claim", json=CLAIM)
