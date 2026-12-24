@@ -10,6 +10,9 @@ FROM php:8.2.37-apache
 
 # Install PHP extensions needed by MediaWiki. ghostscript, poppler-utils and
 # librsvg2-bin draw PDF pages and SVGs (pickipedia LocalSettings: PdfHandler, rsvg).
+# python3 (its standard library and no more) and fonts-liberation, with librsvg2-bin, draw the picture a shared bacon
+# link shows, when somebody shares it (Justin, #connectome, 24 Dec 2026, 19:19Z; pickipedia:
+# assets/connectome/picture.php runs tools/card_picture.py). Liberation Serif stands in for the cards' Georgia.
 RUN apt-get update && apt-get install -y \
     libicu-dev \
     libzip-dev \
@@ -20,6 +23,8 @@ RUN apt-get update && apt-get install -y \
     ghostscript \
     poppler-utils \
     librsvg2-bin \
+    fonts-liberation \
+    python3 \
     ffmpeg \
     lua5.4 \
     liblua5.4-dev \
