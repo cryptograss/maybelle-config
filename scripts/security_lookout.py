@@ -153,7 +153,7 @@ WIKI_API = 'https://pickipedia.xyz/api.php'
 WIKI_STRANGER_RIGHTS = {'createaccount', 'createpage', 'createtalk', 'editmyoptions', 'editmyprivateinfo', 'read',
                         'viewedittab', 'viewmyprivateinfo'}
 CERTS = ['magenta.pickipedia.xyz', 'maybelle.pickipedia.xyz', 'pickipedia.xyz', 'faces.hunter.pickipedia.xyz',
-         'delivery-kid.pickipedia.xyz']
+         'delivery-kid.pickipedia.xyz', 'whirly.maybelle.pickipedia.xyz']
 # Names under these domains, wherever deploy logic writes one, are names we trust (a CORS origin, an ssh
 # target, an allowed host, a mail address): each should point at a box of ours, and none should lapse.
 OUR_DOMAINS = ('pickipedia.xyz', 'cryptograss.live', 'justinholmes.com')
