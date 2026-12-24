@@ -81,6 +81,13 @@ magenta.pickipedia.xyz, magenta.cryptograss.live {
     reverse_proxy localhost:3000
 }
 
+# Whirly as an app of its own on a phone: the same memory-lane, which answers here with Whirly alone (memory-lane
+# whirly/app.py; Justin, #interfaces, 24 Dec 2026). A hostname of its own because a browser won't install a second
+# app from inside magenta's. No access log: Whirly is private, and magenta's log is drawn in public.
+whirly.{{ domain_name }} {
+    reverse_proxy localhost:3000
+}
+
 # MCP server (for Claude Code memory access)
 mcp.{{ domain_name }}{{ (', mcp.' ~ legacy_domain_name) if legacy_domain_name is defined else '' }} {
     reverse_proxy 10.0.0.2:8000
