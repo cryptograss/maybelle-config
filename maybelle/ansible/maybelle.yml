@@ -1273,12 +1273,12 @@
           WHIRLY_DB_NAME=magenta_whirly
           # Whirly as an app of its own, on a hostname of its own (memory-lane whirly/app.py; Caddyfile.maybelle.j2).
           WHIRLY_APP_HOST=whirly.{{ domain_name }}
-          {% if whirly_anthropic_api_key | default(model_anthropic_api_key | default('')) %}
-          # Whirly's paste-a-contact box (memory-lane whirly/reading.py): Claude Haiku 5.5, from Anthropic's
-          # API, reads what's pasted about someone into a contact form a person then saves (Justin, #general,
-          # 17 Dec 2026). whirly_anthropic_api_key, or else the agents' model_anthropic_api_key: an API key,
-          # not the subscription's token, which Anthropic takes only from Claude Code. Unset: plain reading.
-          WHIRLY_ANTHROPIC_KEY={{ whirly_anthropic_api_key | default(model_anthropic_api_key | default('')) }}
+          {% set whirly_model_key = whirly_openrouter_api_key | default(model_openrouter_api_key | default(magent_openrouter_api_key | default(''))) %}
+          {% if whirly_model_key %}
+          # Whirly's paste box and card scan (memory-lane whirly/reading.py): Claude Haiku 5.5, through OpenRouter,
+          # reads what's pasted into forms a person then saves (Justin, #interfaces.other-web, 24 Dec 2026).
+          # whirly_openrouter_api_key, for a key and a limit of its own, or else the agents'. Unset: plain reading.
+          WHIRLY_OPENROUTER_KEY={{ whirly_model_key }}
           {% endif %}
           {% if ALCHEMY_API_KEY | default('') %}
           # The chain head's second node (chain-head, below): asked when the public one doesn't answer.
