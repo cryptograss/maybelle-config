@@ -2304,6 +2304,9 @@
           {
               timeout 120 docker system df 2>&1
               nice -n 19 timeout 600 du -xhd2 /var 2>/dev/null | sort -rh | head -12
+              # /var holds Docker and Jenkins, the two suspects, but growth outside it would never show.
+              # These four are cheap to walk, unlike a walk of the whole root filesystem.
+              nice -n 19 timeout 300 du -xhd1 /opt /home /srv /root 2>/dev/null | sort -rh | head -6
           } | sed "s|^|$AT WHAT |" >> "$LOG"
 
     - name: Cronjob to check maybelle's disks
