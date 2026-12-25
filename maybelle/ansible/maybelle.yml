@@ -619,6 +619,10 @@
         image: cryptograss-jenkins-branches
         restart_policy: unless-stopped
         recreate: true
+        # Its image declares two volumes (the agent's workdir and its .jenkins), and this module leaves a removed
+        # container's behind unless told: two at each deploy, with the last branches' checkouts in them. On 25 Dec
+        # 2026 Docker counted 225 volumes here, 4 of them in use, 15 GB. Nothing in them outlives the agent.
+        keep_volumes: false
         networks:
           - name: branches-net
         env:
