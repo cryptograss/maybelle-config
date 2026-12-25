@@ -2549,6 +2549,13 @@
       changed_when: false
       failed_when: false
 
+    # Only what the branches agent left, told by what is in it: the script says why not `docker volume prune`.
+    - name: Remove the volumes old branches agents left behind
+      script: "{{ playbook_dir }}/../scripts/remove-agent-volumes.sh"
+      register: agent_volumes
+      changed_when: "' 0 removed' not in agent_volumes.stdout"
+      failed_when: false
+
     - name: What Docker keeps on disk now
       command: docker system df
       register: docker_disk
@@ -2557,7 +2564,7 @@
 
     - name: Say what the cleanup gave back
       debug:
-        msg: "{{ (images_pruned_before.stdout_lines | default([]))[-1:] + (images_pruned_after.stdout_lines | default([]))[-1:] + (build_cache_trim.stdout_lines | default([]))[-1:] + (docker_disk.stdout_lines | default([])) }}"
+        msg: "{{ (images_pruned_before.stdout_lines | default([]))[-1:] + (images_pruned_after.stdout_lines | default([]))[-1:] + (build_cache_trim.stdout_lines | default([]))[-1:] + (agent_volumes.stdout_lines | default([]))[-1:] + (docker_disk.stdout_lines | default([])) }}"
 
   handlers:
     # A plain restart of the container that's there. Not docker_container with only a name: on 11 Nov 01:14Z
