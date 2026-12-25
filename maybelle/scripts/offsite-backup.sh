@@ -5,7 +5,8 @@
 # which a cold start can still read when the wiki is the thing being restored.)
 #
 # Daily, from root's cron on maybelle. One snapshot holds:
-#   - the newest daily dump of the magenta database (backup-postgres.sh makes it at 03:00)
+#   - the newest daily dump of the magenta database (backup-postgres.sh makes it at 03:00), and when it is a
+#     .nomedia.dump, its .media.csv and the media mirror that hold the media table (restore-memory.py)
 #   - the newest daily dump of Whirly's database, booking's private half (the same script, the same hour)
 #   - the newest dump of PickiPedia's database (backup-pickipedia.sh, 03:30)
 #   - PickiPedia's uploaded files, all of them, mirrored here from the wiki's server first
@@ -51,6 +52,10 @@ WIKI_KEY="${OFFSITE_WIKI_KEY:-/root/.ssh/id_ed25519_hunter}"
 FRESH_HOURS="${OFFSITE_FRESH_HOURS:-26}"    # the dumps are daily
 VCS_FRESH_HOURS="${OFFSITE_VCS_FRESH_HOURS:-3}"   # hunter's work is pulled hourly
 RESTORE_HOURS="${OFFSITE_RESTORE_HOURS:-160}"     # the restore test: weekly, on the same weekday
+
+MEDIA="${OFFSITE_MEDIA:-$PERSIST/magenta/media}"   # the memory database's media, a file a row (media-mirror.py)
+MIRROR_SCRIPT="${OFFSITE_MIRROR_SCRIPT:-/usr/local/bin/media-mirror.py}"
+MEDIA_ROWS=""   # the rows list sent with a .nomedia.dump: the restore test reads the mirror back against it
 
 STAGE="$PERSIST/offsite-staging"
 FILES_MIRROR="$PERSIST/pickipedia/files"
@@ -108,7 +113,30 @@ mkdir -p "$STAGE" "$FILES_MIRROR"
 
 # --- gather ---
 
+before=${#PATHS[@]}
 newest "magenta database" "$PERSIST/magenta/backups/daily" 'magenta_memory_*.dump'
+# A dump without the media table's data (backup-postgres.sh, from 12 Dec 2026) restores only with the rows
+# list made with it and the media mirror: both go with it, or the run says what's missing.
+if [ "${#PATHS[@]}" -gt "$before" ]; then
+    dump="${PATHS[$((${#PATHS[@]} - 1))]}"
+    case "$dump" in
+        *.nomedia.dump)
+            rows="${dump%.nomedia.dump}.media.csv"
+            if [ -f "$rows" ]; then
+                PATHS+=("$rows")
+                DUMPS+=("$rows")
+                MEDIA_ROWS="$rows"
+            else
+                problem "magenta database: $(basename "$dump") has no $(basename "$rows") beside it, and can't restore without"
+            fi
+            [ -d "$MEDIA" ] || problem "magenta media: no $MEDIA, which $(basename "$dump") needs"
+            ;;
+    esac
+fi
+if [ -d "$MEDIA" ]; then
+    PATHS+=("$MEDIA")
+    log "magenta media: $(find "$MEDIA" -type f | wc -l) files"
+fi
 newest "Whirly database" "$PERSIST/magenta/backups/whirly/daily" 'magenta_whirly_*.dump'
 newest "PickiPedia database" "$PERSIST/pickipedia/backups" 'pickipedia_*.sql.gz'
 
@@ -186,6 +214,9 @@ read_back() {
                       | docker exec -i magenta-postgres pg_restore -f /dev/null > /dev/null 2>> "$LOG" ;;
         *.sql.gz) "${RESTIC[@]}" dump --host maybelle --tag offsite latest "$file" 2>> "$LOG" \
                       | gzip -t 2>> "$LOG" ;;
+        # A rows list has no check of its own: it comes back byte for byte as it is here.
+        *.media.csv) [ "$("${RESTIC[@]}" dump --host maybelle --tag offsite latest "$file" 2>> "$LOG" | sha256sum)" \
+                         = "$(sha256sum < "$file")" ] ;;
         *)        return 1 ;;
     esac
 }
@@ -198,8 +229,21 @@ if restore_due; then
         for file in "${DUMPS[@]}"; do
             read_back "$file" || BROKEN+=("$(basename "$file")")
         done
+        # A .nomedia.dump's media is the mirror: out of the repository as one tar, never written down, each
+        # blob read against its name, and every row of the list sent with the dump has one.
+        TESTED=$(for file in "${DUMPS[@]}"; do basename "$file"; done | paste -sd' ')
+        if [ -n "$MEDIA_ROWS" ]; then
+            TESTED="$TESTED magenta/media"
+            if said=$("${RESTIC[@]}" dump --host maybelle --tag offsite latest "$MEDIA" 2>> "$LOG" \
+                    | python3 "$MIRROR_SCRIPT" verify-tar --rows "$MEDIA_ROWS" 2>&1); then   # pipefail: restic failing fails it too
+                log "restore test: $said"
+            else
+                log "restore test: $said"
+                BROKEN+=("magenta/media")
+            fi
+        fi
         if [ "${#BROKEN[@]}" -eq 0 ]; then
-            log "restore test OK: $(for file in "${DUMPS[@]}"; do basename "$file"; done | paste -sd' '), out of the repository and read to the end"
+            log "restore test OK: $TESTED, out of the repository and read to the end"
         else
             problem "restore test: ${BROKEN[*]} didn't come back whole from the repository (see above)"
         fi

@@ -1722,6 +1722,18 @@
     - name: Copy secrets check script into memory-lane container
       shell: docker cp {{ playbook_dir }}/../../scripts/check_db_for_secrets.py memory-lane:/app/check_db_for_secrets.py
 
+    # The media table's bytes, kept once as files named by their sha256, so the dumps can leave them out
+    # (Justin, #ramp, 11 Dec 2026); backup-postgres.sh runs the one, a restore the other. Here, before the
+    # restore below, which needs restore-memory.py for a .nomedia.dump.
+    - name: Install the media mirror and the restore that reads it
+      copy:
+        src: "{{ playbook_dir }}/../scripts/{{ item }}"
+        dest: "/usr/local/bin/{{ item }}"
+        mode: '0750'
+      loop:
+        - media-mirror.py
+        - restore-memory.py
+
     # Restore from backup if database is empty
     # Uses pg_dump custom format (.dump) which avoids psql \restrict issues
     - name: Check if database has data
@@ -1764,7 +1776,10 @@
         BACKUP_FILE="{{ selected_backup.stdout }}"
         # Convert host path to container path (/mnt/persist/magenta/backups -> /backups)
         CONTAINER_PATH="/backups/$(basename "$BACKUP_FILE")"
-        if [[ "$BACKUP_FILE" == *.dump ]]; then
+        if [[ "$BACKUP_FILE" == *.nomedia.dump ]]; then
+          # The media rows are not in this dump: restore-memory.py takes them from the list beside it and the mirror
+          python3 /usr/local/bin/restore-memory.py --dump "$BACKUP_FILE"
+        elif [[ "$BACKUP_FILE" == *.dump ]]; then
           # Custom format: use pg_restore with file inside container
           docker exec magenta-postgres pg_restore -U magent -d magenta_memory --no-owner --no-privileges "$CONTAINER_PATH"
         else
@@ -1895,89 +1910,9 @@
     # Uses custom format (-Fc) which is compressed and avoids psql \restrict issues
     - name: Create postgres backup script
       copy:
+        src: "{{ playbook_dir }}/../scripts/backup-postgres.sh"
         dest: /mnt/persist/magenta/backup-postgres.sh
         mode: '0750'
-        content: |
-          #!/bin/bash
-          # Bi-hourly postgres backup
-          # Uses pg_dump custom format (-Fc) for reliable cross-server restores
-          # Backups named by Ethereum block height for temporal anchoring
-          BACKUP_DIR="/mnt/persist/magenta/backups"
-          DAILY_DIR="$BACKUP_DIR/daily"
-
-          # Ensure daily directory exists
-          mkdir -p "$DAILY_DIR"
-
-          # Get current Ethereum block height
-          BLOCK_HEIGHT=$(curl -s https://eth.blockscout.com/api/v2/stats | jq -r .total_blocks)
-          if [ -z "$BLOCK_HEIGHT" ] || [ "$BLOCK_HEIGHT" = "null" ]; then
-              # Fallback to timestamp if block fetch fails
-              BLOCK_HEIGHT="ts_$(date +%Y%m%d_%H%M%S)"
-              echo "$(date): WARNING - Could not fetch block height, using timestamp" >> "$BACKUP_DIR/backup.log"
-          fi
-
-          BACKUP_FILE="$BACKUP_DIR/magenta_memory_${BLOCK_HEIGHT}.dump"
-
-          # Don't dump into a full volume (2 Nov 2026: /mnt/persist hit 100%, and a dump
-          # written then is truncated). Need room for twice the last dump, or 2G with none.
-          LAST=$(ls -t "$BACKUP_DIR"/magenta_memory_*.dump 2>/dev/null | head -1)
-          NEED_KB=2097152
-          [ -n "$LAST" ] && NEED_KB=$(( $(stat -c%s "$LAST") / 512 ))
-          FREE_KB=$(df -Pk "$BACKUP_DIR" | awk 'NR==2 {print $4}')
-          if [ "$FREE_KB" -lt "$NEED_KB" ]; then
-              echo "$(date): SKIPPED - ${FREE_KB}K free, need ${NEED_KB}K" >> "$BACKUP_DIR/backup.log"
-              exit 1
-          fi
-
-          # Dump in custom format (already compressed)
-          docker exec magenta-postgres pg_dump -Fc -U magent magenta_memory > "$BACKUP_FILE"
-          DUMP_STATUS=$?
-
-          # A dump that failed, or doesn't read back to the end, is truncated or broken:
-          # never keep it, so it can't become the daily or the offsite copy. Reading it
-          # through to /dev/null catches a cut-off data section, which --list alone wouldn't.
-          if [ "$DUMP_STATUS" -ne 0 ] || ! docker exec -i magenta-postgres pg_restore -f /dev/null < "$BACKUP_FILE" > /dev/null 2>&1; then
-              echo "$(date): FAILED - $BACKUP_FILE did not verify; removed" >> "$BACKUP_DIR/backup.log"
-              rm -f "$BACKUP_FILE"
-              exit 1
-          fi
-
-          # Log
-          echo "$(date): Backup created: $BACKUP_FILE ($(stat -c%s "$BACKUP_FILE") bytes)" >> "$BACKUP_DIR/backup.log"
-
-          # Whirly's own database (booking, all private): its own dump, in its own folder, kept
-          # out of magenta's. Small; the same checks. A failure here is logged and doesn't stop
-          # magenta's dump being kept.
-          WHIRLY_DIR="$BACKUP_DIR/whirly"
-          mkdir -p "$WHIRLY_DIR/daily" && chmod 700 "$WHIRLY_DIR"
-          if docker exec magenta-postgres psql -U magent -d magenta_memory -Atc "SELECT 1 FROM pg_database WHERE datname = 'magenta_whirly'" | grep -q 1; then
-              WHIRLY_FILE="$WHIRLY_DIR/magenta_whirly_${BLOCK_HEIGHT}.dump"
-              if docker exec magenta-postgres pg_dump -Fc -U magent magenta_whirly > "$WHIRLY_FILE" \
-                  && docker exec -i magenta-postgres pg_restore -f /dev/null < "$WHIRLY_FILE" > /dev/null 2>&1; then
-                  chmod 600 "$WHIRLY_FILE"
-                  echo "$(date): Whirly backup created: $WHIRLY_FILE ($(stat -c%s "$WHIRLY_FILE") bytes)" >> "$BACKUP_DIR/backup.log"
-                  [ "$(date +%H)" = "03" ] && cp -p "$WHIRLY_FILE" "$WHIRLY_DIR/daily/"
-              else
-                  echo "$(date): FAILED - $WHIRLY_FILE did not verify; removed" >> "$BACKUP_DIR/backup.log"
-                  rm -f "$WHIRLY_FILE"
-              fi
-              find "$WHIRLY_DIR" -maxdepth 1 -name "magenta_whirly_*.dump" -mmin +720 -delete
-              find "$WHIRLY_DIR/daily" -name "magenta_whirly_*.dump" -mtime +7 -delete
-          fi
-
-          # Keep one daily backup (copy the 3am backup to daily folder)
-          HOUR=$(date +%H)
-          if [ "$HOUR" = "03" ]; then
-              cp "$BACKUP_FILE" "$DAILY_DIR/"
-              echo "$(date): Daily backup saved to $DAILY_DIR" >> "$BACKUP_DIR/backup.log"
-              # Keep daily backups for 7 days (offsite backup handles long-term)
-              find "$DAILY_DIR" -name "magenta_memory_*.dump" -mtime +7 -delete
-          fi
-
-          # Cleanup bi-hourly backups (keep the last 12 hours - ~6 dumps, ~6G at 1G each;
-          # 24 hours took ~12G of a 40G volume). Dailies cover the longer window.
-          find "$BACKUP_DIR" -maxdepth 1 -name "magenta_memory_*.dump" -mmin +720 -delete
-          find "$BACKUP_DIR" -maxdepth 1 -name "magenta_memory_*.sql.gz" -mtime +0 -delete
 
     # Odd hours: the script keeps the 03:00 dump as the day's, and */2 (0, 2, 4...)
     # never ran at 03, so daily/ -- and the 04:00 offsite copy of it -- had nothing.
@@ -2056,10 +1991,20 @@
 
           echo "$(date): Starting offsite backup sync" >> "$LOG_FILE"
 
+          # A .nomedia.dump in daily/ restores only with the media mirror, so the mirror goes too, beside it:
+          # what this copy can restore stays what it was before the media left the dumps (12 Dec 2026). Without
+          # -v, so the "total size is" line cron-health reads stays daily/'s.
+          MEDIA_DIR="/mnt/persist/magenta/media"
+          MEDIA_TARGET="jmyles_justinholmescom@ssh.nyc1.nearlyfreespeech.net:/home/private/backups-media/"
+
           if rsync -avz --delete \
               -e "ssh -i /root/.ssh/id_ed25519_nfs -o StrictHostKeyChecking=no" \
               "$BACKUP_DIR"/ \
-              "$NFS_TARGET" >> "$LOG_FILE" 2>&1; then
+              "$NFS_TARGET" >> "$LOG_FILE" 2>&1 \
+             && { [ ! -d "$MEDIA_DIR" ] || rsync -az --delete \
+              -e "ssh -i /root/.ssh/id_ed25519_nfs -o StrictHostKeyChecking=no" \
+              "$MEDIA_DIR"/ \
+              "$MEDIA_TARGET" >> "$LOG_FILE" 2>&1; }; then
               echo "$(date): Offsite backup sync successful" >> "$LOG_FILE"
           else
               echo "$(date): Offsite backup sync FAILED" >> "$LOG_FILE"

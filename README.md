@@ -91,10 +91,16 @@ This separation means a compromised Jenkins cannot directly push to production -
 Memory Lane database backups run automatically:
 
 ### Local Backups
-- **Every two hours**, at odd hours (01:00, 03:00 … 23:00), named by Ethereum block height: `magenta_memory_<height>.dump` (`pg_dump -Fc`)
+- **Every two hours**, at odd hours (01:00, 03:00 … 23:00), named by Ethereum block height (`pg_dump -Fc`)
 - **Location**: `/mnt/persist/magenta/backups/`
 - **Retention**: 12 hours
-- **Script**: `/mnt/persist/magenta/backup-postgres.sh`
+- **Script**: `/mnt/persist/magenta/backup-postgres.sh` (from `maybelle/scripts/backup-postgres.sh`)
+
+Each run makes one of two kinds:
+- **`magenta_memory_<height>.nomedia.dump` with `magenta_memory_<height>.media.csv`**: the usual kind, from 12 Dec 2026. The dump holds every table but the media table's rows. Those are in the `.media.csv` (every column but the bytes) and in the **media mirror**, `/mnt/persist/magenta/media/`: each row's bytes once, as a file named by its sha256, `media/<first two>/<sha256>`, written by `media-mirror.py` and checked against its name. The media table is every picture, memo, clip and reading aloud, so this keeps the same bytes from going into every dump (Justin, #ramp, 11 Dec 2026). **Restore it with `restore-memory.py`, never with `pg_restore` alone**: `pg_restore` would leave the media table empty.
+- **`magenta_memory_<height>.dump`**: whole, as before. Made instead when the mirror can't be completed (the log says why), and restored with `pg_restore`.
+
+A blob leaves the mirror when no kept `.media.csv` names it any more, so something taken back (deleted from a Mood) lasts in the mirror exactly as long as the oldest dump that held it. `media-mirror.py verify` reads every blob back against its name.
 
 ### Daily Backups
 - **Schedule**: the 03:00 dump is copied
@@ -114,7 +120,7 @@ The live database and every local copy are on the same volume (`/mnt/persist`), 
 
 `maybelle/scripts/offsite-backup.sh`, daily at 05:00 UTC from root's cron on maybelle, sends one [restic](https://restic.net) snapshot holding:
 
-- the newest daily dump of the magenta database
+- the newest daily dump of the magenta database, and with a `.nomedia.dump` its `.media.csv` and the media mirror (`/mnt/persist/magenta/media`)
 - the newest dump of PickiPedia's database
 - all of PickiPedia's uploaded files (mirrored first to `/mnt/persist/pickipedia/files/`)
 - a dump of GlitchTip's database
@@ -125,7 +131,7 @@ The live database and every local copy are on the same volume (`/mnt/persist`), 
 
 **Kept**: 7 daily, 4 weekly, 12 monthly snapshots. On Sundays restic reads back a tenth of the repository.
 
-**Restore test**: once a week the run takes the snapshot's three database dumps back out of the repository and reads each to the end, streamed (the magenta and Whirly dumps through `pg_restore -f /dev/null`, PickiPedia's through `gzip -t`). It logs `restore test OK` with the dumps' names; one that doesn't come back whole makes the run `DEGRADED`, and the next day's run tries again. It's due 160 hours after the last OK, so it keeps to one weekday; `OFFSITE_RESTORE_NOW=1` runs it now.
+**Restore test**: once a week the run takes the snapshot's three database dumps back out of the repository and reads each to the end, streamed (the magenta and Whirly dumps through `pg_restore -f /dev/null`, PickiPedia's through `gzip -t`). With a `.nomedia.dump`, its `.media.csv` comes back byte for byte, and the media mirror comes back as one tar, never written down, each file read against its sha256 name and every row of the list found in it (`media-mirror.py verify-tar`). It logs `restore test OK` with the dumps' names; one that doesn't come back whole makes the run `DEGRADED`, and the next day's run tries again. It's due 160 hours after the last OK, so it keeps to one weekday; `OFFSITE_RESTORE_NOW=1` runs it now.
 
 **Password**: restic encrypts everything before it leaves. The password is `offsite_restic_password` in the vault; a person puts it there (`openssl rand -hex 32`). Without it the backup fails and `cron-health` goes red.
 

@@ -2,6 +2,7 @@
 RESULT line that cron-health reads. Run here against stand-ins for restic, ssh, rsync and docker that write down
 what they were asked, over a /mnt/persist of our own."""
 
+import hashlib
 import os
 import shutil
 import subprocess
@@ -22,6 +23,11 @@ case "$(basename "$0") $*" in
     restic*" check "*)     exit "${FAKE_CHECK_RC:-0}" ;;
     restic*" dump "*.sql.gz)
         if [ -n "${FAKE_CUT:-}" ]; then echo "a whole wiki" | gzip -c | head -c 12; else echo "a whole wiki" | gzip -c; fi
+        exit "${FAKE_DUMP_RC:-0}" ;;
+    restic*" dump "*.media.csv)
+        if [ -n "${FAKE_CSV_CHANGED:-}" ]; then echo changed; else cat "${@: -1}"; fi; exit "${FAKE_DUMP_RC:-0}" ;;
+    restic*" dump "*/magenta/media)
+        if [ -n "${FAKE_CUT:-}" ]; then tar -C "${@: -1}" -cf - . | head -c 700; else tar -C "${@: -1}" -cf - .; fi
         exit "${FAKE_DUMP_RC:-0}" ;;
     restic*" dump "*)      echo PGDMP; exit "${FAKE_DUMP_RC:-0}" ;;
     ssh*)                  exit "${FAKE_SSH_RC:-0}" ;;
@@ -68,7 +74,8 @@ def maybelle(tmp_path):
     env = {**os.environ, 'PATH': f"{fake / 'bin'}:{os.environ['PATH']}", 'FAKE': str(fake), 'REAL_DATE': shutil.which('date'),
            'OFFSITE_ENV': str(tmp_path / 'no-env-file'), 'OFFSITE_LOG': str(tmp_path / 'log'),
            'OFFSITE_PERSIST': str(persist), 'OFFSITE_PASSWORD_FILE': str(tmp_path / 'password'),
-           'OFFSITE_REPO': 'sftp:root@box:/mnt/storage-box/offsite/restic', 'OFFSITE_BOX': 'root@box:/mnt/storage-box'}
+           'OFFSITE_REPO': 'sftp:root@box:/mnt/storage-box/offsite/restic', 'OFFSITE_BOX': 'root@box:/mnt/storage-box',
+           'OFFSITE_MIRROR_SCRIPT': str(SCRIPT.parent / 'media-mirror.py')}
 
     def run(**more):
         done = subprocess.run(['bash', str(SCRIPT)], env={**env, **more}, capture_output=True, text=True)
@@ -196,6 +203,24 @@ def test_the_log_trims_itself_in_place(maybelle):
     assert lines[0] == 'line 3000' and ' RESULT OK ' in lines[-1] and log.stat().st_ino == inode
 
 
+def test_a_dump_without_media_goes_with_its_rows_list_and_the_mirror(maybelle):
+    run, persist, _ = maybelle
+    without_media(persist, [b'one picture'])
+    code, result, calls = run()
+    assert code == 0 and result.startswith('OK 9 parts sent'), result
+    backup = the(calls, 'restic')[2]
+    for part in ('magenta/backups/daily/magenta_memory_300.nomedia.dump',
+                 'magenta/backups/daily/magenta_memory_300.media.csv', 'magenta/media'):
+        assert str(persist / part) in backup
+
+
+def test_a_dump_without_media_and_without_its_list_is_said(maybelle):
+    run, persist, _ = maybelle
+    aged(persist / 'magenta/backups/daily/magenta_memory_300.nomedia.dump', 1)
+    code, result, calls = run()
+    assert code == 1 and result.startswith('DEGRADED') and 'magenta_memory_300.media.csv' in result, result
+    assert 'no ' in result and 'magenta/media' in result
+
 # --- the restore test ---
 
 def restored(calls):
@@ -261,3 +286,55 @@ def test_a_failed_backup_tests_no_restore(maybelle):
     run, _, _ = maybelle
     _, result, calls = run(FAKE_BACKUP_RC='1')
     assert result.startswith('FAILED') and restored(calls) == []
+
+
+# --- the restore test, of a dump without media ---
+
+def without_media(persist, blobs, rows=None):
+    """A .nomedia.dump, its rows list (every blob's, unless rows names others) and the mirror holding blobs."""
+    daily = persist / 'magenta/backups/daily'
+    aged(daily / 'magenta_memory_300.nomedia.dump', 1)
+    names = rows if rows is not None else [hashlib.sha256(b).hexdigest() for b in blobs]
+    (daily / 'magenta_memory_300.media.csv').write_text('sha256,mime\n' + ''.join(f'{n},image/png\n' for n in names))
+    for name, data in blobs.items() if isinstance(blobs, dict) else ((hashlib.sha256(b).hexdigest(), b) for b in blobs):
+        path = persist / 'magenta/media' / name[:2] / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+
+
+def test_a_dump_without_media_is_restore_tested_with_its_list_and_its_mirror(maybelle):
+    run, persist, tmp_path = maybelle
+    without_media(persist, [b'one picture', b'a memo, read aloud'])
+    code, result, calls = run()
+    assert code == 0 and result.startswith('OK'), result
+    assert restored(calls) == ['magenta_memory_300.nomedia.dump', 'magenta_memory_300.media.csv', 'magenta_whirly_200.dump',
+                               'pickipedia_20261113.sql.gz', 'media']
+    log = (tmp_path / 'log').read_text()
+    assert 'verify-tar: 2 blobs, 0 not what their names say; 0 of the 2 rows' in log
+    assert 'restore test OK: magenta_memory_300.nomedia.dump magenta_memory_300.media.csv magenta_whirly_200.dump ' \
+           'pickipedia_20261113.sql.gz magenta/media, out of' in log
+
+
+def test_a_blob_that_is_not_what_its_name_says_is_degraded(maybelle):
+    run, persist, _ = maybelle
+    named = hashlib.sha256(b'one picture').hexdigest()
+    without_media(persist, {named: b'something else'}, rows=[named])
+    code, result, _ = run()
+    assert code == 1 and "restore test: magenta/media didn't come back whole" in result, result
+
+
+def test_a_row_without_its_blob_in_the_repository_is_degraded(maybelle):
+    run, persist, tmp_path = maybelle
+    without_media(persist, [b'one picture'], rows=[hashlib.sha256(b).hexdigest() for b in (b'one picture', b'gone')])
+    code, result, _ = run()
+    assert code == 1 and "restore test: magenta/media didn't come back whole" in result, result
+    assert '1 of the 2 rows in magenta_memory_300.media.csv without one' in (tmp_path / 'log').read_text()
+
+
+def test_a_rows_list_that_comes_back_changed_or_a_cut_off_mirror_is_degraded(maybelle):
+    run, persist, _ = maybelle
+    without_media(persist, [b'one picture' * 200])
+    code, result, _ = run(FAKE_CSV_CHANGED='1')
+    assert code == 1 and "restore test: magenta_memory_300.media.csv didn't come back whole" in result, result
+    code, result, _ = run(OFFSITE_RESTORE_NOW='1', FAKE_CUT='1')
+    assert code == 1 and 'magenta/media' in result and 'pickipedia_20261113.sql.gz' in result, result

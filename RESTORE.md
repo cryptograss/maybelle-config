@@ -11,6 +11,9 @@ the way back.
 Checked by re against this repository's `production` at `0eb50d26`, block 26,671,791 (20 Dec 2026). Not yet
 rehearsed end to end: that is the cold start drill.
 
+The `.nomedia.dump` and media-mirror sections by magent at `acca4f97`; read by re against `maybelle.yml` there,
+block 26,671,885.
+
 ## First, which copy
 
 | What's gone | The copy to use | Where it is |
@@ -46,9 +49,9 @@ vault() { ansible-vault view secrets/vault.yml | python3 -c 'import sys, yaml; p
 ## The offsite restic repository
 
 One snapshot a day, about 05:00 UTC, kept 7 daily, 4 weekly, 12 monthly. Each holds the newest magenta and
-Whirly dumps, the newest PickiPedia dump, all of PickiPedia's uploads, a GlitchTip dump, githouse's
+Whirly dumps (a magenta `.nomedia.dump` with its `.media.csv` and the media mirror, `/mnt/persist/magenta/media/`), the newest PickiPedia dump, all of PickiPedia's uploads, a GlitchTip dump, githouse's
 repositories with their merge log, and hunter's unpushed work. Once a week the backup takes its dumps back
-out and reads them to the end; cron-health's "offsite backup" stage prints the last time it did.
+out and reads them to the end, and the media mirror against its rows list; cron-health's "offsite backup" stage prints the last time it did.
 
 ```bash
 vault offsite_restic_password > ~/.offsite-pw && chmod 600 ~/.offsite-pw
@@ -76,18 +79,48 @@ restic -r /mnt/box/offsite/restic --password-file ~/.offsite-pw snapshots
 
 ## NearlyFreeSpeech: magenta's dumps, outside Hetzner
 
-The last 7 daily dumps of the magenta database, mirrored at 04:00 UTC.
+The last 7 daily dumps of the magenta database, mirrored at 04:00 UTC, and beside them the media mirror that a
+`.nomedia.dump` needs.
 
 ```bash
 vault nfs_ssh_key | base64 -d > ~/.ssh/cryptograss-nfs && chmod 600 ~/.ssh/cryptograss-nfs
-rsync -av -e "ssh -i $HOME/.ssh/cryptograss-nfs" jmyles_justinholmescom@ssh.nyc1.nearlyfreespeech.net:/home/private/backups/ ./magenta-dumps/
+NFS=jmyles_justinholmescom@ssh.nyc1.nearlyfreespeech.net
+rsync -av -e "ssh -i $HOME/.ssh/cryptograss-nfs" $NFS:/home/private/backups/ ./magenta-dumps/
+rsync -a -e "ssh -i $HOME/.ssh/cryptograss-nfs" $NFS:/home/private/backups-media/ ./magenta-media/
 ```
 
 ## Putting each thing back
 
-**magenta database.** Put the dump in `/mnt/persist/magenta/backups/` on maybelle and run chapter 1. When the
-playbook finds no messages in the database it lists the dumps there and asks which to restore
-(`maybelle/ansible/maybelle.yml`, "Restore from backup if database is empty"). By hand, into an empty database:
+**magenta database.** Two kinds of dump:
+
+- `magenta_memory_<block>.nomedia.dump`, the usual kind from 12 Dec 2026: every table but the media table's
+  rows. Those are in `magenta_memory_<block>.media.csv` beside it, every column but the bytes, and the bytes
+  are in the media mirror, one file each, named by its sha256: `/mnt/persist/magenta/media/<aa>/<sha256>`.
+  All three come back together: from the offsite snapshot, `--include /mnt/persist/magenta`.
+- `magenta_memory_<block>.dump`, whole, media and all: older dumps, and any run whose mirror wasn't complete.
+
+Put the dump (and with a `.nomedia.dump` its `.media.csv`) in `/mnt/persist/magenta/backups/` on maybelle, the
+mirror at `/mnt/persist/magenta/media/`, and run chapter 1. When the playbook finds no messages in the database
+it lists the dumps there and asks which to restore (`maybelle/ansible/maybelle.yml`, "Restore from backup if
+database is empty"), and puts a `.nomedia.dump` back through `restore-memory.py`.
+
+By hand, into an empty database (a fresh one, or one memory-lane's migrations have just made, with no messages
+yet), a `.nomedia.dump`, as root on maybelle:
+
+```bash
+python3 /usr/local/bin/restore-memory.py --dump /mnt/persist/magenta/backups/magenta_memory_<block>.nomedia.dump
+#   --rows <file>   if the .media.csv isn't beside the dump;   --media <dir>   if the mirror isn't at its usual place
+```
+
+It reads every blob the list names against its name before it writes anything, so a missing or damaged one
+stops it at the start. Then it loads the schema (when there is none), the data with triggers off, and the media
+rows with their bytes, and checks every foreign key in the database. It ends `done: <n> messages, <n> media rows,
+every blob checked, every foreign key whole`, or `STOPPED:` and why. A picture taken back between the dump and
+its list is left out, and what pointed at it goes as memory-lane would have sent it (said in the output).
+`restore-memory.py` is also `maybelle/scripts/restore-memory.py` here, for a machine that isn't maybelle: it
+needs Python 3, `docker`, and the Postgres container's name (`--container`, default `magenta-postgres`).
+
+A whole `.dump`, by hand:
 
 ```bash
 docker exec magenta-postgres pg_restore -U magent -d magenta_memory --no-owner --no-privileges /backups/<file>.dump
