@@ -44,3 +44,11 @@ def test_the_summary_still_works_alone():
 def test_a_draft_not_finalized_makes_nothing():
     assert run({'type': 'video', 'final_cid': CID}, history_cid=None) == {}
     assert run({'type': 'video', 'status': 'finalized', 'final_cid': '  '}, history_cid=None) == {}
+
+
+def test_a_dropped_off_video_keeps_its_night_who_filmed_it_and_its_address():
+    """25 Dec: magenta's drop-off says which show a video is of; a video without one gets no empty keys."""
+    said = {'show': 'arthel:show:0-100', 'filmed_by': 'Sam Sample', 'source_url': 'https://video.example/1'}
+    release = rd.VideoDraft().build_release({'type': 'video', 'content': {'title': 'x', 'venue': 'Hall', **said}})
+    assert {k: release[k] for k in said} == said
+    assert not set(said) & set(rd.VideoDraft().build_release({'type': 'video', 'content': {'title': 'x', 'show': ''}}))
