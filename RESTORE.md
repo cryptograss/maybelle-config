@@ -1,0 +1,122 @@
+# Restoring from backup
+
+This file is here, and not only on PickiPedia, because PickiPedia is one of the things being restored. Keep a
+clone of this repository on the laptop you deploy from: `maybelle-chapter-1.sh` runs from there anyway, and
+GitHub (`cryptograss/maybelle-config`) has it too, outside Hetzner.
+
+What we keep, why, and what is checked: [Cryptograss:Backups](https://pickipedia.xyz/wiki/Cryptograss:Backups),
+when the wiki is up. How each copy is made: README.md, under "Backup System". This file is only
+the way back.
+
+Checked by re against this repository's `production` at `0eb50d26`, block 26,671,791 (20 Dec 2026). Not yet
+rehearsed end to end: that is the cold start drill.
+
+## First, which copy
+
+| What's gone | The copy to use | Where it is |
+|---|---|---|
+| One database, a table, a file; maybelle is up | maybelle's own dumps | `/mnt/persist/magenta/backups/` (2-hourly, 12 h; `daily/`, 7 days), `/mnt/persist/pickipedia/backups/` (3 days) |
+| maybelle, or its volume | the offsite restic repository | the Hetzner Storage Box, through delivery-kid |
+| the PickiPedia server | maybelle's copy, or hunter's | `/mnt/persist/pickipedia/backups/` on maybelle; `/opt/magenta/pickipedia-backups/` on hunter (14 daily, 8 weekly, 12 monthly) |
+| all of Hetzner | NearlyFreeSpeech and GitHub | magenta's last 7 daily dumps; every repository, the vault with them |
+
+**If all of Hetzner is gone, PickiPedia's database and uploads are gone with it.** The restic repository is on a
+Hetzner Storage Box, so until it has a copy outside Hetzner (Backblaze B2 is the plan), nothing outside Hetzner
+holds them. Neither does anything hold GlitchTip, githouse's merge log, or hunter's unpushed work.
+
+## What you need
+
+- **The vault password.** People hold it, nobody's server does. Justin and one other person.
+- **This repository**, from GitHub or a laptop. `secrets/vault.yml` is in it, encrypted.
+- `ansible` (for `ansible-vault`), `restic`, and `python3` with PyYAML (ansible brings it).
+
+Every key below comes out of the vault. A helper, run from the top of this repository:
+
+```bash
+vault() { ansible-vault view secrets/vault.yml | python3 -c 'import sys, yaml; print(yaml.safe_load(sys.stdin)[sys.argv[1]])' "$1"; }
+```
+
+| In the vault | What it opens |
+|---|---|
+| `offsite_restic_password` | the restic repository (it's encrypted; without this it's noise) |
+| `hunter_root_ssh_key` (base64) | root on hunter and on delivery-kid |
+| `vault_storage_box_password` | the Storage Box itself, over CIFS |
+| `nfs_ssh_key` (base64) | NearlyFreeSpeech, user `jmyles_justinholmescom` |
+
+## The offsite restic repository
+
+One snapshot a day, about 05:00 UTC, kept 7 daily, 4 weekly, 12 monthly. Each holds the newest magenta and
+Whirly dumps, the newest PickiPedia dump, all of PickiPedia's uploads, a GlitchTip dump, githouse's
+repositories with their merge log, and hunter's unpushed work. Once a week the backup takes its dumps back
+out and reads them to the end; cron-health's "offsite backup" stage prints the last time it did.
+
+```bash
+vault offsite_restic_password > ~/.offsite-pw && chmod 600 ~/.offsite-pw
+vault hunter_root_ssh_key | base64 -d > ~/.ssh/cryptograss-root && chmod 600 ~/.ssh/cryptograss-root
+
+DK=root@delivery-kid.pickipedia.xyz          # 46.62.220.103
+REPO=sftp:$DK:/mnt/storage-box/offsite/restic
+R() { restic -r "$REPO" --password-file ~/.offsite-pw -o sftp.command="ssh -i $HOME/.ssh/cryptograss-root $DK -s sftp" "$@"; }
+
+R snapshots                                   # one a day; the newest is what you want, unless it's the broken one
+R restore latest --target /restore            # everything
+R restore latest --target /restore --include /mnt/persist/pickipedia   # or one part
+```
+
+Everything comes back under `/restore` at the path it had on maybelle, for example
+`/restore/mnt/persist/magenta/backups/daily/magenta_memory_<block height>.dump`. A single file can go straight
+to stdout: `R dump latest <path> > file`.
+
+**If delivery-kid is gone but the Storage Box isn't:** mount the box anywhere and point restic at the mount.
+
+```bash
+mount -t cifs //u554727.your-storagebox.de/backup /mnt/box -o username=u554727,password="$(vault vault_storage_box_password)"
+restic -r /mnt/box/offsite/restic --password-file ~/.offsite-pw snapshots
+```
+
+## NearlyFreeSpeech: magenta's dumps, outside Hetzner
+
+The last 7 daily dumps of the magenta database, mirrored at 04:00 UTC.
+
+```bash
+vault nfs_ssh_key | base64 -d > ~/.ssh/cryptograss-nfs && chmod 600 ~/.ssh/cryptograss-nfs
+rsync -av -e "ssh -i $HOME/.ssh/cryptograss-nfs" jmyles_justinholmescom@ssh.nyc1.nearlyfreespeech.net:/home/private/backups/ ./magenta-dumps/
+```
+
+## Putting each thing back
+
+**magenta database.** Put the dump in `/mnt/persist/magenta/backups/` on maybelle and run chapter 1. When the
+playbook finds no messages in the database it lists the dumps there and asks which to restore
+(`maybelle/ansible/maybelle.yml`, "Restore from backup if database is empty"). By hand, into an empty database:
+
+```bash
+docker exec magenta-postgres pg_restore -U magent -d magenta_memory --no-owner --no-privileges /backups/<file>.dump
+```
+
+**Whirly's database** (`magenta_whirly`, booking). Nothing restores it on its own yet. By hand, into an empty
+`magenta_whirly`, the same `pg_restore` with `-d magenta_whirly`. Not yet tried.
+
+**githouse.** Put the restored `mnt/persist/githouse/git/` back at `/mnt/persist/githouse/git/` *before* maybelle's
+playbook runs. Without it, a new githouse takes each repository's deploy branches from GitHub
+(`shared/githouse/githouse.py`): the code survives, but branches that never reached GitHub, and the merge log,
+don't.
+
+**PickiPedia.** `maybelle/scripts/import-pickipedia.sh`, run on maybelle, loads the newest
+`/mnt/persist/pickipedia/backups/pickipedia_*.sql.gz` into the wiki's server and copies
+`/mnt/persist/pickipedia/backups/images/` to its `images/`. From the offsite snapshot, the dump goes in
+`backups/` and the uploads (`mnt/persist/pickipedia/files/`, all of them) go in `backups/images/`. Before it
+runs, it needs a pickipedia-build job to have staged a build, and `LocalSettings.local.php` in
+`/var/jenkins_home/secrets/pickipedia`. The server's address is written in the script (`PICKIPEDIA_HOST`): a
+new server is a new address there. MediaWiki makes thumbnails again on its own.
+
+**GlitchTip.** `offsite-staging/glitchtip.dump`, error history only:
+`docker exec -i glitchtip-postgres pg_restore -U glitchtip -d glitchtip --no-owner < glitchtip.dump`. Not yet
+tried.
+
+**hunter's unpushed work.** `hunter-vcs/latest/<container>/<home>/<repo path>/` holds `branches.bundle` (the
+branches with commits on no remote) and a `<worktree>.patch` of uncommitted edits, for each checkout that had
+any (`hunter/ansible/roles/housekeeping/files/vcs-unpushed.py`); `manifest.json` lists them. In a clone of that
+repository, `git fetch <path>/branches.bundle 'refs/heads/*:refs/remotes/hunter-vcs/*'` brings the branches back, and `git apply` the patch.
+
+**DNS.** Not in code. New servers mean new addresses, typed in by hand: cryptograss.live and justinholmes.com
+at NearlyFreeSpeech, pickipedia.xyz at Namecheap.

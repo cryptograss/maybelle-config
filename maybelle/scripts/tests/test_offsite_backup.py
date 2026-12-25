@@ -20,8 +20,13 @@ case "$(basename "$0") $*" in
     restic*" backup "*)    exit "${FAKE_BACKUP_RC:-0}" ;;
     restic*" forget "*)    exit "${FAKE_FORGET_RC:-0}" ;;
     restic*" check "*)     exit "${FAKE_CHECK_RC:-0}" ;;
+    restic*" dump "*.sql.gz)
+        if [ -n "${FAKE_CUT:-}" ]; then echo "a whole wiki" | gzip -c | head -c 12; else echo "a whole wiki" | gzip -c; fi
+        exit "${FAKE_DUMP_RC:-0}" ;;
+    restic*" dump "*)      echo PGDMP; exit "${FAKE_DUMP_RC:-0}" ;;
     ssh*)                  exit "${FAKE_SSH_RC:-0}" ;;
     rsync*)                exit "${FAKE_RSYNC_RC:-0}" ;;
+    docker*pg_restore*)    cat > /dev/null; exit "${FAKE_PG_RESTORE_RC:-0}" ;;
     docker*)               [ "${FAKE_DOCKER_RC:-0}" = 0 ] && echo dump; exit "${FAKE_DOCKER_RC:-0}" ;;
 esac
 '''
@@ -109,7 +114,7 @@ def test_no_box_named_means_no_mount_check(maybelle):
 def test_a_repository_is_made_once(maybelle):
     run, _, _ = maybelle
     _, _, calls = run()
-    assert len(the(calls, 'restic')) == 4 and ' init' in the(calls, 'restic')[1]
+    assert len([call for call in the(calls, 'restic') if ' dump ' not in call]) == 4 and ' init' in the(calls, 'restic')[1]
     _, _, calls = run()
     assert len([call for call in the(calls, 'restic') if call.endswith(' init')]) == 1
 
@@ -189,3 +194,70 @@ def test_the_log_trims_itself_in_place(maybelle):
     run()
     lines = log.read_text().splitlines()
     assert lines[0] == 'line 3000' and ' RESULT OK ' in lines[-1] and log.stat().st_ino == inode
+
+
+# --- the restore test ---
+
+def restored(calls):
+    """The dumps the last run took back out of the repository (the calls pile up across runs; each run asks the box first)."""
+    last = max(n for n, call in enumerate(calls) if ' mountpoint -q ' in call)
+    return [call.rsplit('/', 1)[1] for call in the(calls[last:], 'restic') if ' dump ' in call]
+
+
+def test_the_first_run_restores_every_dump_and_reads_it_through(maybelle):
+    run, _, tmp_path = maybelle
+    code, result, calls = run()
+    assert code == 0 and result.startswith('OK')
+    assert restored(calls) == ['magenta_memory_200.dump', 'magenta_whirly_200.dump', 'pickipedia_20261113.sql.gz']
+    assert all(' dump --host maybelle --tag offsite latest ' in call for call in the(calls, 'restic') if ' dump ' in call)
+    assert len([call for call in calls if 'docker exec -i magenta-postgres pg_restore -f /dev/null' in call]) == 2
+    said = [line for line in (tmp_path / 'log').read_text().splitlines() if ' restore test OK' in line]
+    assert said and 'magenta_memory_200.dump magenta_whirly_200.dump pickipedia_20261113.sql.gz' in said[0]
+
+
+def test_then_once_a_week_on_the_same_weekday(maybelle):
+    run, _, tmp_path = maybelle
+    log = tmp_path / 'log'
+    run()
+    _, _, calls = run()
+    assert restored(calls) == []                               # the next day: not due
+    for hours, due in ((144, False), (159, False), (167, True)):    # Saturday's run, a week less 8 hours, Sunday's
+        then = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(time.time() - hours * 3600))
+        log.write_text(f'{then} restore test OK: magenta_memory_100.dump, out of the repository and read to the end\n')
+        _, _, calls = run()
+        assert bool(restored(calls)) == due, hours
+
+
+def test_it_can_be_asked_for_now(maybelle):
+    run, _, _ = maybelle
+    run()
+    _, _, calls = run(OFFSITE_RESTORE_NOW='1')
+    assert len(restored(calls)) == 3
+
+
+def test_a_cut_off_dump_is_degraded_and_tried_again_the_next_day(maybelle):
+    run, _, tmp_path = maybelle
+    code, result, _ = run(FAKE_CUT='1')
+    assert code == 1 and result.startswith('DEGRADED')
+    assert "restore test: pickipedia_20261113.sql.gz didn't come back whole" in result
+    assert ' restore test OK' not in (tmp_path / 'log').read_text()
+    code, result, calls = run()
+    assert code == 0 and len(restored(calls)) == 3
+
+
+def test_a_dump_pg_restore_cant_read_is_degraded(maybelle):
+    run, _, _ = maybelle
+    code, result, _ = run(FAKE_PG_RESTORE_RC='1')
+    assert code == 1 and 'restore test: magenta_memory_200.dump magenta_whirly_200.dump didn' in result
+
+
+def test_a_dump_restic_cant_give_back_is_degraded(maybelle):
+    run, _, _ = maybelle
+    code, result, _ = run(FAKE_DUMP_RC='1')
+    assert code == 1 and 'restore test: magenta_memory_200.dump magenta_whirly_200.dump pickipedia_20261113.sql.gz didn' in result
+
+
+def test_a_failed_backup_tests_no_restore(maybelle):
+    run, _, _ = maybelle
+    _, result, calls = run(FAKE_BACKUP_RC='1')
+    assert result.startswith('FAILED') and restored(calls) == []
