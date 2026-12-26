@@ -27,7 +27,7 @@ def stage(name, real_log, tmp_path, whole=False):
     start = GROOVY.index('sh """', GROOVY.index(f"stage('{name}')")) + 6
     shell = GROOVY[start:GROOVY.index('"""', start)].replace('\\\\$', '$').replace(real_log, str(tmp_path / 'log'))
     done = subprocess.run(['sh', '-c', shell], env={**os.environ, 'WORKSPACE': str(tmp_path)}, capture_output=True, text=True)
-    assert (tmp_path / '.alarm' / name).read_text().strip() == str(done.returncode)    # what report-alarm.sh reads
+    assert (tmp_path / '.alarm' / name).read_text().split()[0] == str(done.returncode)    # what report-alarm.sh reads
     out = done.stdout.strip().splitlines()
     return done.returncode, out if whole else out[-1]
 
@@ -206,15 +206,22 @@ def hunter_disk(tmp_path, *lines):
     return stage('hunter disk', '/var/log/hunter-disk.log', tmp_path)
 
 
-def test_hunter_disk_green_below_85_percent(tmp_path):
-    assert hunter_disk(tmp_path, f'{iso(0.05)} OK pct=84 used=120G avail=25G size=150G') == (0, 'OK')
+@pytest.mark.parametrize('avail', ['15G', '20G', '92G', '1.2T'])
+def test_hunter_disk_green_with_room_for_a_rebuild(tmp_path, avail):
+    assert hunter_disk(tmp_path, f'{iso(0.05)} OK pct=87 used=125G avail={avail} size=150G') == (0, 'OK')
 
 
-def test_hunter_disk_red_at_or_above_85_percent(tmp_path):
-    code, last = hunter_disk(tmp_path, f'{iso(0.05)} OK pct=85 used=122G avail=23G size=150G')
-    assert code == 1 and '85%' in last
-    code, last = hunter_disk(tmp_path, f'{iso(0.05)} OK pct=100 used=145G avail=0B size=150G')
-    assert code == 1 and '100%' in last
+@pytest.mark.parametrize('avail, code', [('14G', 1), ('9.5G', 1), ('5.0G', 1), ('4.9G', 3), ('512M', 3), ('0', 3), ('0B', 3)])
+def test_hunter_disk_red_under_15g_free_and_cannot_wait_under_5(tmp_path, avail, code):
+    got, last = hunter_disk(tmp_path, f'{iso(0.05)} OK pct=91 used=131G avail={avail} size=150G')
+    assert got == code
+    assert (tmp_path / '.alarm' / 'hunter disk').read_text() == f'{code} {avail} free on hunter\n'
+
+
+def test_hunter_disk_red_on_a_line_it_cannot_read(tmp_path):
+    for line in ('OK pct=91 used=131G', 'OK pct=91 avail=lots', 'OK pct=91 avail= size=150G'):
+        code, last = hunter_disk(tmp_path, f'{iso(0.05)} {line}')
+        assert code == 1 and 'malformed' in last
 
 
 def test_hunter_disk_red_when_unreachable_stale_or_empty(tmp_path):
@@ -232,3 +239,26 @@ def test_sweep_trims_its_log_in_place(sweep):
     run()
     lines = log.read_text().splitlines()
     assert lines[0] == 'line 1500' and lines[-1].endswith(' absent') and log.stat().st_ino == inode
+
+
+# --- the two deploys: the stages ---
+
+DEPLOYS = [('arthel rsync (NFS deploy)', '/var/log/nfs-deploy.log', 'Deploy'),
+           ('pickipedia rsync (VPS deploy)', '/var/log/pickipedia-deploy.log', 'PickiPedia deploy')]
+
+
+@pytest.mark.parametrize('name, real_log, says', DEPLOYS)
+def test_deploys_red_when_stale_and_cannot_wait_after_two_failures(tmp_path, name, real_log, says):
+    def at(minutes_ago):  # as `date` writes it there
+        return time.strftime('%a %b %d %I:%M:%S %p UTC %Y', time.gmtime(time.time() - minutes_ago * 60))
+
+    def run(*lines):
+        (tmp_path / 'log').write_text(''.join(f'{at(m)}: {says} {how}\n' for m, how in lines))
+        code, _ = stage(name, real_log, tmp_path)
+        return code, (tmp_path / '.alarm' / name).read_text().split(' ', 1)[1].strip()
+    assert run((3, 'successful')) == (0, '')
+    assert run((5, 'successful'), (1, 'FAILED')) == (0, '')
+    assert run((9, 'FAILED'), (7, 'FAILED'), (5, 'successful'), (1, 'FAILED')) == (0, '')
+    assert run((5, 'successful'), (3, 'FAILED'), (1, 'FAILED')) == (3, '2 deploys in a row have failed')
+    code, why = run((12, 'successful'))
+    assert code == 1 and why.startswith('no deploy for 1')

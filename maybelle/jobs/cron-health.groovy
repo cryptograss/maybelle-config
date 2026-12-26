@@ -25,7 +25,7 @@ pipelineJob('cron-health') {
                             steps {
                                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                                     sh """
-                                        mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/arthel rsync (NFS deploy)"' EXIT
+                                        mkdir -p "\\$WORKSPACE/.alarm"; WHY=; trap 'echo "\\$? \\$WHY" > "\\$WORKSPACE/.alarm/arthel rsync (NFS deploy)"' EXIT
                                         DEPLOY_LOG="/var/log/nfs-deploy.log"
                                         STALE_MINUTES=10
 
@@ -47,7 +47,17 @@ pipelineJob('cron-health') {
                                         AGE=\\$(( (\\$(date +%s) - LAST_EPOCH) / 60 ))
 
                                         echo "Last successful: \\$LAST_TIME (\\$AGE min ago)"
+                                        # Two failed tries since the last that worked, two minutes apart, can't wait (exit 3:
+                                        # report-alarm.sh); one may be the network's.
+                                        FAILED=\\$(awk '/: Deploy successful\\$/ {n=0} /: Deploy FAILED\\$/ {n++} END {print n+0}' "\\$DEPLOY_LOG")
+                                        if [ "\\$FAILED" -ge 2 ]; then
+                                            WHY="\\$FAILED deploys in a row have failed"
+                                            echo "FAIL: \\$WHY"
+                                            tail -15 "\\$DEPLOY_LOG"
+                                            exit 3
+                                        fi
                                         if [ "\\$AGE" -gt "\\$STALE_MINUTES" ]; then
+                                            WHY="no deploy for \\$AGE minutes"
                                             echo "FAIL: stale (>\\$STALE_MINUTES min)"
                                             tail -15 "\\$DEPLOY_LOG"
                                             exit 1
@@ -62,7 +72,7 @@ pipelineJob('cron-health') {
                             steps {
                                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                                     sh """
-                                        mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/pickipedia rsync (VPS deploy)"' EXIT
+                                        mkdir -p "\\$WORKSPACE/.alarm"; WHY=; trap 'echo "\\$? \\$WHY" > "\\$WORKSPACE/.alarm/pickipedia rsync (VPS deploy)"' EXIT
                                         DEPLOY_LOG="/var/log/pickipedia-deploy.log"
                                         PAUSE_FILE="/var/jenkins_home/.pickipedia-deploy-paused"
                                         MARKER_FILE="/var/jenkins_home/pickipedia_stage/.deploy-ready"
@@ -103,7 +113,17 @@ pipelineJob('cron-health') {
                                         AGE=\\$(( (\\$(date +%s) - LAST_EPOCH) / 60 ))
 
                                         echo "Last successful: \\$LAST_TIME (\\$AGE min ago)"
+                                        # Two failed tries since the last that worked, two minutes apart, can't wait (exit 3:
+                                        # report-alarm.sh); one may be the network's.
+                                        FAILED=\\$(awk '/: PickiPedia deploy successful\\$/ {n=0} /: PickiPedia deploy FAILED\\$/ {n++} END {print n+0}' "\\$DEPLOY_LOG")
+                                        if [ "\\$FAILED" -ge 2 ]; then
+                                            WHY="\\$FAILED deploys in a row have failed"
+                                            echo "FAIL: \\$WHY"
+                                            tail -15 "\\$DEPLOY_LOG"
+                                            exit 3
+                                        fi
                                         if [ "\\$AGE" -gt "\\$STALE_MINUTES" ]; then
+                                            WHY="no deploy for \\$AGE minutes"
                                             echo "FAIL: stale (>\\$STALE_MINUTES min)"
                                             echo ""
                                             echo "--- Marker file ---"
@@ -221,7 +241,7 @@ pipelineJob('cron-health') {
                             steps {
                                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                                     sh """
-                                        mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/maybelle disk"' EXIT
+                                        mkdir -p "\\$WORKSPACE/.alarm"; WHY=; trap 'echo "\\$? \\$WHY" > "\\$WORKSPACE/.alarm/maybelle disk"' EXIT
                                         LOG="/var/log/maybelle-disk.log"
                                         DISK="/"
                                         STALE_MINUTES=20
@@ -245,6 +265,11 @@ pipelineJob('cron-health') {
                                                 WHAT=\\$(grep ' WHAT ' "\\$LOG" | tail -1 | cut -d' ' -f1)
                                                 [ -z "\\$WHAT" ] || [ "\\$DISK" != / ] || grep -F "\\$WHAT WHAT " "\\$LOG" | cut -d' ' -f3-
                                                 echo "FAIL: \\$LAST"
+                                                PCT=\\$(for w in \\$LAST; do case "\\$w" in pct=*) echo "\\${w#pct=}" ;; esac; done)
+                                                AVAIL=\\$(for w in \\$LAST; do case "\\$w" in avail=*) echo "\\${w#avail=}" ;; esac; done)
+                                                [ -z "\\$PCT" ] || WHY="\\${PCT}% full, \\$AVAIL free"
+                                                # Nearly full can't wait (exit 3: report-alarm.sh).
+                                                [ "\\${PCT:-0}" -lt 96 ] || exit 3
                                                 exit 1 ;;
                                         esac
                                     """
@@ -258,7 +283,7 @@ pipelineJob('cron-health') {
                             steps {
                                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                                     sh """
-                                        mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/maybelle volume"' EXIT
+                                        mkdir -p "\\$WORKSPACE/.alarm"; WHY=; trap 'echo "\\$? \\$WHY" > "\\$WORKSPACE/.alarm/maybelle volume"' EXIT
                                         LOG="/var/log/maybelle-disk.log"
                                         DISK="/mnt/persist"
                                         STALE_MINUTES=20
@@ -282,6 +307,11 @@ pipelineJob('cron-health') {
                                                 WHAT=\\$(grep ' WHAT ' "\\$LOG" | tail -1 | cut -d' ' -f1)
                                                 [ -z "\\$WHAT" ] || [ "\\$DISK" != / ] || grep -F "\\$WHAT WHAT " "\\$LOG" | cut -d' ' -f3-
                                                 echo "FAIL: \\$LAST"
+                                                PCT=\\$(for w in \\$LAST; do case "\\$w" in pct=*) echo "\\${w#pct=}" ;; esac; done)
+                                                AVAIL=\\$(for w in \\$LAST; do case "\\$w" in avail=*) echo "\\${w#avail=}" ;; esac; done)
+                                                [ -z "\\$PCT" ] || WHY="\\${PCT}% full, \\$AVAIL free"
+                                                # Nearly full can't wait (exit 3: report-alarm.sh).
+                                                [ "\\${PCT:-0}" -lt 96 ] || exit 3
                                                 exit 1 ;;
                                         esac
                                     """
@@ -289,16 +319,18 @@ pipelineJob('cron-health') {
                             }
                         }
 
-                        // hunter's root filesystem (150GB): above 85% (~22GB free), an uncached 10.7GB magenta
-                        // image build + BuildKit cache risks hitting ENOSPC mid-deploy (17 Nov).
+                        // hunter's root filesystem, by what is free: a magenta rebuild needs about 11GB for a while
+                        // (17 Nov: one hit ENOSPC mid-deploy), so red under 15. It was red from 85%, about 22GB free, which
+                        // every ordinary rebuild crossed (Justin, #ops, 26 Dec 2026). Under 5 can't wait (exit 3).
                         stage('hunter disk') {
                             steps {
                                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                                     sh """
-                                        mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/hunter disk"' EXIT
+                                        mkdir -p "\\$WORKSPACE/.alarm"; WHY=; trap 'echo "\\$? \\$WHY" > "\\$WORKSPACE/.alarm/hunter disk"' EXIT
                                         LOG="/var/log/hunter-disk.log"
                                         STALE_MINUTES=15
-                                        ALARM=85
+                                        RED_GB=15
+                                        URGENT_GB=5
 
                                         echo "=== hunter disk ==="
                                         LAST=\\$(tail -1 "\\$LOG" 2>/dev/null || true)
@@ -318,14 +350,23 @@ pipelineJob('cron-health') {
                                                 echo "FAIL: hunter unreachable from maybelle"
                                                 exit 1 ;;
                                         esac
-                                        PCT=\\$(for w in \\$LAST; do case "\\$w" in pct=*) echo "\\${w#pct=}" ;; esac; done)
-                                        case "\\$PCT" in
+                                        AVAIL=\\$(for w in \\$LAST; do case "\\$w" in avail=*) echo "\\${w#avail=}" ;; esac; done)
+                                        # df -h's own words: 20G, 9.5G, 512M, 0, 1.2T. In whole GB, rounded down.
+                                        N=\\${AVAIL%[KMGTB]}; N=\\${N%%.*}
+                                        case "\\$N" in
                                             ''|*[!0-9]*)
                                                 echo "FAIL: malformed hunter disk line: \\$LAST"
                                                 exit 1 ;;
                                         esac
-                                        if [ "\\$PCT" -ge "\\$ALARM" ]; then
-                                            echo "FAIL: hunter / at \\${PCT}% (alarm at \\${ALARM}%)"
+                                        case "\\$AVAIL" in
+                                            *G) FREE=\\$N ;;
+                                            *T) FREE=\\$((N * 1024)) ;;
+                                            *) FREE=0 ;;
+                                        esac
+                                        if [ "\\$FREE" -lt "\\$RED_GB" ]; then
+                                            WHY="\\$AVAIL free on hunter"
+                                            echo "FAIL: \\$WHY (red under \\${RED_GB}G; a rebuild needs about 11)"
+                                            [ "\\$FREE" -ge "\\$URGENT_GB" ] || exit 3
                                             exit 1
                                         fi
                                         echo "OK"
@@ -648,7 +689,7 @@ pipelineJob('cron-health') {
 
                     post {
                         always {
-                            // A stage that turned red, or green again, is said in #ops (report-alarm.sh).
+                            // A stage that turned red, or green again, is told to magenta (report-alarm.sh).
                             sh 'bash /var/jenkins_home/bin/report-alarm.sh cron-health "$WORKSPACE/.alarm"; rm -rf "$WORKSPACE/.alarm"'
                             script {
                                 if (currentBuild.result == 'FAILURE') {
