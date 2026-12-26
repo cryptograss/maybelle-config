@@ -86,6 +86,13 @@ def test_stages_read_their_own_disk(tmp_path):
     assert disk_stage('maybelle volume', tmp_path, *lines) == (0, 'OK')
 
 
+@pytest.mark.parametrize('pct, code', [(91, 1), (95, 1), (96, 3), (100, 3)])
+def test_nearly_full_cannot_wait_and_each_says_how_full(pct, code, tmp_path):
+    for name, disk in (('maybelle disk', '/'), ('maybelle volume', '/mnt/persist')):
+        assert disk_stage(name, tmp_path, f'{iso()} RED disk={disk} pct={pct} used=1G avail=2G size=9G')[0] == code
+        assert (tmp_path / '.alarm' / name).read_text() == f'{code} {pct}% full, 2G free\n'
+
+
 @pytest.mark.parametrize('name', ['maybelle disk', 'maybelle volume'])
 def test_stages_red_when_the_check_stops_never_ran_or_cannot_read(name, tmp_path):
     disk = {'maybelle disk': '/', 'maybelle volume': '/mnt/persist'}[name]
