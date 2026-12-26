@@ -85,7 +85,9 @@ class AgentHomesTest(unittest.TestCase):
                 got = keep(self.base, 'docs-tests-qa', [{'name': 're', 'uid': 2001}], run=FakeDocker(homes))
                 self.assertEqual(got, {'made': ['re'], 'carried': [], 'moved': []})
                 self.assertEqual(list(self.home().iterdir()), [])
-                self.assertEqual(self.owners[str(self.home())], 2001)
+                # A home that is already re's is left as it is, so whoever runs this with
+                # uid 2001 (re does) sees no chown: ask whose it ends up, not who was told.
+                self.assertEqual(self.owners.get(str(self.home()), self.home().stat().st_uid), 2001)
 
     def test_a_failed_copy_leaves_nothing_behind_and_fails_the_deploy(self):
         with self.assertRaises(RuntimeError):
