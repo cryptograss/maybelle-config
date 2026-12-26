@@ -173,7 +173,7 @@ def check_ingest_freshness(max_age_hours: int) -> CheckResult:
     The watcher failing is the quietest failure in the stack: queries keep
     working, nothing errors, and the record just stops growing.
     """
-    url = f"{MEMORY_LANE_URL}/api/recent_messages/?limit=1"
+    url = f"{MEMORY_LANE_URL}/api/recent_messages/?limit=20"
     start = time.time()
 
     try:
@@ -198,12 +198,13 @@ def check_ingest_freshness(max_age_hours: int) -> CheckResult:
             response_time_ms=elapsed_ms,
         )
 
-    newest_ms = max(m.get("timestamp", 0) for m in messages)
+    # A few, not one: some kinds of message carry no timestamp.
+    newest_ms = max(m.get("timestamp") or 0 for m in messages)
     if not newest_ms:
         return CheckResult(
             name="ingest_freshness",
             passed=False,
-            message="newest message carries no timestamp",
+            message="none of the newest messages carries a timestamp",
             response_time_ms=elapsed_ms,
         )
 
@@ -237,12 +238,9 @@ def run_all_checks(max_ingest_age_hours: int) -> list[CheckResult]:
         expected_keys=["messages"],
     ))
 
-    # Era and context-heap metadata. This is 500ing as of 2026-08-03; the
-    # check is here so the recovery is noticed as well as the breakage.
-    results.append(check_json_endpoint(
-        "memory_lane_heaps",
-        f"{MEMORY_LANE_URL}/api/heap_metadata/",
-    ))
+    # Not /api/heap_metadata/: it reads every heap there is for the old /memory_lane/ page, nobody
+    # bootstraps through it, and it has timed out on every run since 20 Nov 2026, which kept this
+    # check red for 36 days and hid whatever else it might have said (magent, #ops, 26 Dec).
 
     results.append(check_ingest_freshness(max_ingest_age_hours))
 

@@ -13,6 +13,9 @@
 # per run: cron-health runs every five minutes. A stage nothing has been said of yet
 # counts as green, so a check that's already red is said once, the first time.
 #
+# After them, cron-health's round ends with a beat: "I'm here". It is the check on every
+# other, so magenta takes half an hour without one as an alarm (Jenkins down, or stuck).
+#
 # What was said is kept in $JENKINS_HOME/alarm-state/<job>/, and changes only
 # when memory-lane took the post (201): an alarm it couldn't take is tried
 # again next run. Without the key (vault: memory_lane_alarm_key, as
@@ -61,4 +64,9 @@ print(json.dumps({"job": job, "stage": stage, "state": "red" if now == "urgent" 
         echo "⚠ Could not tell magenta ($JOB · $stage $now: HTTP $code); trying again next run"
     fi
 done
+if [ "$JOB" = cron-health ]; then
+    curl -s -o /dev/null -m 10 -X POST -H "Content-Type: application/json" \
+        -H @<(printf 'Authorization: Bearer %s\n' "$MOOD_ALARM_KEY") \
+        --data "{\"job\": \"$JOB\", \"state\": \"beat\"}" "$URL" 2>/dev/null
+fi
 exit 0
