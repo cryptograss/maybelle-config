@@ -192,6 +192,26 @@ def test_only_servers_the_inventory_declares_properly(told):
     assert mp.declared('/no/such/file') == []
 
 
+def test_every_server_in_the_real_inventory_is_one_the_script_takes(told):
+    """An entry the script doesn't like is only "left out", in a log on hunter: its hostname then
+    answers from workbench, or not at all. So the inventory itself is read here."""
+    yaml = pytest.importorskip('yaml')
+    inventory = yaml.safe_load((Path(__file__).parents[2] / 'inventory.yml').read_text())
+    wanted = inventory['all']['vars']['mood_servers']
+    assert wanted, 'the inventory declares no Mood servers: has the key moved?'
+    taken = mp.declared(told(wanted))
+    assert [entry['name'] for entry in taken] == [entry['name'] for entry in wanted]
+    # One container to a name, and one server to a hostname.
+    assert len({entry['name'] for entry in wanted}) == len(wanted)
+    assert len({(entry['mood'], entry['index']) for entry in wanted}) == len(wanted)
+    for entry in wanted:
+        # Under the Mood's own directory: nothing above it, and nothing absolute.
+        served = Path(entry.get('dir') or '.')
+        assert not served.is_absolute() and '..' not in served.parts, entry
+        # It listens on the Mood's own port, which only the .previews file says.
+        assert '{port}' in entry['command'], entry
+
+
 def test_a_server_for_a_mood_with_no_directory_is_left_down(dirs, told, monkeypatch):
     base, caddy = dirs
     mood(base, 'chartifacts')
