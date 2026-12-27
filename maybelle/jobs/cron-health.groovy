@@ -375,6 +375,44 @@ pipelineJob('cron-health') {
                             }
                         }
 
+                        // The emergency way into hunter, tried once a day (check-recovery.sh): nothing else opens it, so
+                        // a dead token or a broken install would be found on the day it's needed.
+                        stage('recovery opens') {
+                            steps {
+                                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                                    sh """
+                                        mkdir -p "\\$WORKSPACE/.alarm"; WHY=; trap 'echo "\\$? \\$WHY" > "\\$WORKSPACE/.alarm/recovery opens"' EXIT
+                                        LOG="/var/log/recovery-check.log"
+                                        STALE_HOURS=26
+
+                                        echo "=== recovery opens ==="
+                                        LAST=\\$(tail -1 "\\$LOG" 2>/dev/null || true)
+                                        if [ -z "\\$LAST" ]; then
+                                            WHY="check-recovery.sh has never run"
+                                            echo "FAIL: \\$WHY"
+                                            exit 1
+                                        fi
+                                        LAST_EPOCH=\\$(date -d "\\$(echo "\\$LAST" | cut -d' ' -f1)" +%s 2>/dev/null || echo 0)
+                                        AGE_H=\\$(( (\\$(date +%s) - LAST_EPOCH) / 3600 ))
+                                        echo "Last check: \\$LAST (\\$AGE_H h ago)"
+                                        if [ "\\$AGE_H" -ge "\\$STALE_HOURS" ]; then
+                                            WHY="not tried for \\$AGE_H hours"
+                                            echo "FAIL: \\$WHY"
+                                            exit 1
+                                        fi
+                                        case "\\$LAST" in
+                                            *" OK "*)
+                                                echo "OK" ;;
+                                            *)
+                                                WHY=\\$(echo "\\$LAST" | cut -d' ' -f3-)
+                                                echo "FAIL: \\$WHY (on hunter: journalctl -t recovery-check)"
+                                                exit 1 ;;
+                                        esac
+                                    """
+                                }
+                            }
+                        }
+
                         stage('memory-lane backup') {
                             steps {
                                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {

@@ -395,6 +395,7 @@
         - /var/log/vault-password-sweep.log
         - /var/log/offsite-backup.log
         - /var/log/hunter-disk.log
+        - /var/log/recovery-check.log
         - /var/log/maybelle-disk.log
 
     - name: Remove log paths if they are directories
@@ -417,6 +418,7 @@
         - /var/log/vault-password-sweep.log
         - /var/log/offsite-backup.log
         - /var/log/hunter-disk.log
+        - /var/log/recovery-check.log
         - /var/log/maybelle-disk.log
 
     # Jenkins' git trusts githouse's repositories: a system config file, mounted read-only at /etc/gitconfig
@@ -463,6 +465,7 @@
           - "/var/log/vault-password-sweep.log:/var/log/vault-password-sweep.log:ro"
           - "/var/log/offsite-backup.log:/var/log/offsite-backup.log:ro"
           - "/var/log/hunter-disk.log:/var/log/hunter-disk.log:ro"
+          - "/var/log/recovery-check.log:/var/log/recovery-check.log:ro"
           - "/var/log/maybelle-disk.log:/var/log/maybelle-disk.log:ro"
           # githouse's repositories, read-only: the trusted jobs (pickipedia, arthel) build from them, not from
           # GitHub (the flip, Cryptograss:Moods/ramp/Plan, section 6). memory-lane mounts them the same way.
@@ -2220,6 +2223,55 @@
 
     - name: Run hunter disk check once now so cron-health has a reading
       command: /usr/local/bin/check-hunter-disk.sh
+      changed_when: false
+      failed_when: false
+
+    # Does recovery@hunter open? Asked from here once a day: recovery-check on hunter (its recovery role) puts one
+    # question to each route and tries tmux. Runs hourly but asks only when the last good answer is 23 hours old,
+    # so a red one is tried again each hour and clears itself. From maybelle, not by a hunter deploy: a token that
+    # runs out between deploys is what it's for, and a deploy that failed here couldn't bring the mend.
+    - name: Recovery check script
+      copy:
+        dest: /usr/local/bin/check-recovery.sh
+        mode: '0750'
+        content: |
+          #!/bin/bash
+          LOG=/var/log/recovery-check.log
+          LAST=$(tail -1 "$LOG" 2>/dev/null)
+          case "$LAST" in
+              *" OK "*)
+                  THEN=$(date -d "$(echo "$LAST" | cut -d' ' -f1)" +%s 2>/dev/null || echo 0)
+                  [ $(( $(date +%s) - THEN )) -ge $((23 * 3600)) ] || exit 0 ;;
+          esac
+          NOW=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          SAID=$(timeout 900 ssh -o BatchMode=yes -o ConnectTimeout=10 -o ServerAliveInterval=30 \
+              root@hunter.pickipedia.xyz /usr/local/bin/recovery-check 2>/dev/null </dev/null)
+          RC=$?
+          # Only a line of the check's own shape is kept: cron-health's word on it reaches #ops.
+          LINE=$(printf '%s\n' "$SAID" | grep -E '^openrouter=[a-z0-9()-]+ subscription=[a-z0-9()-]+ tmux=[a-z]+ keys=[0-9]+ issue=(on|off) log=(on|off)$' | tail -1)
+          if [ "$RC" = 0 ] && [ -n "$LINE" ]; then
+              echo "$NOW OK $LINE" >> "$LOG"
+          elif [ -n "$LINE" ]; then
+              echo "$NOW RED $LINE" >> "$LOG"
+          elif [ "$RC" = 127 ]; then
+              echo "$NOW MISSING recovery-check isn't on hunter: redeploy hunter" >> "$LOG"
+          elif [ "$RC" = 255 ]; then
+              echo "$NOW UNREACHABLE no ssh from maybelle to hunter" >> "$LOG"
+          else
+              echo "$NOW UNKNOWN recovery-check ended $RC and said nothing" >> "$LOG"
+          fi
+
+    - name: Cronjob to check that recovery opens
+      ansible.builtin.cron:
+        name: "check recovery"
+        minute: "23"
+        job: "/usr/local/bin/check-recovery.sh"
+
+    # Not waited for: with both routes down it takes nine minutes, and a deploy has better things to do.
+    - name: Check recovery once now so cron-health has a reading
+      command: /usr/local/bin/check-recovery.sh
+      async: 900
+      poll: 0
       changed_when: false
       failed_when: false
 

@@ -1,0 +1,79 @@
+#!/bin/bash
+# recovery-check: does recovery@hunter open? One line, and exit 0 if every part of it does.
+#
+#   openrouter=ok subscription=ok tmux=ok keys=3 issue=on log=off
+#
+# Run as root on hunter, by maybelle, once a day (check-recovery.sh in maybelle-config's maybelle.yml), or by hand.
+# Each route is asked one question by the program a person would get (magenta-recovery --check), and has to
+# answer. tmux has to open a session where a login does. keys is how many people's keys open it.
+#
+# issue and log say whether opening it files a GitHub issue, and whether the session goes to maybelle: they're
+# told, not counted, since each is off until a person sets its key (the vault, and hunter's inventory).
+#
+# It can't try a person's own key, their laptop's magenta.sh, or the first screen of either program. A person
+# opening it now and then does.
+#
+# The line can reach a public Mood, so it never carries a program's own words. Those go to hunter's journal:
+# journalctl -t recovery-check
+set -uo pipefail
+HOME_DIR="${RECOVERY_HOME:-/home/recovery}"
+SESSION="${RECOVERY_SESSION:-/usr/local/bin/magenta-recovery}"
+LIMIT="${RECOVERY_LIMIT:-120}"        # seconds one answer may take
+AGAIN="${RECOVERY_AGAIN:-30}"         # and how long to wait before asking a second time
+
+as_recovery() {
+    if [ "$(id -u)" = 0 ]; then
+        runuser -u recovery -- env -i HOME="$HOME_DIR" USER=recovery LANG=C.UTF-8 TERM=xterm-256color \
+            PATH=/usr/local/bin:/usr/bin:/bin "$@"
+    else
+        env HOME="$HOME_DIR" "$@"
+    fi
+}
+
+ask() {  # ask <route>: ok, or what went wrong, in a word or two
+    local said rc
+    said=$(as_recovery timeout -k 10 "$LIMIT" "$SESSION" --check "$1" </dev/null 2>&1)
+    rc=$?
+    # a line that is the word and nothing else: a program that repeats the question hasn't answered it
+    if [ "$rc" = 0 ] && grep -qiE '^[^[:alnum:]]*ready[^[:alnum:]]*$' <<<"$said"; then
+        echo ok
+        return
+    fi
+    logger -t recovery-check -- "$1, exit $rc: ${said:0:600}" 2>/dev/null || true
+    case "$rc" in
+        0) echo "wrong-answer" ;;
+        124 | 137) echo "no-answer-in-${LIMIT}s" ;;
+        *) echo "failed(exit-$rc)" ;;
+    esac
+}
+
+route() {  # a provider's bad minute isn't recovery's: ask once more before saying so
+    local first
+    first=$(ask "$1")
+    if [ "$first" = ok ]; then echo ok; return; fi
+    sleep "$AGAIN"
+    ask "$1"
+}
+
+terminal() {  # where magenta-recovery keeps tmux's socket; its own session name, so an open one is left alone
+    local dir="/dev/shm/recovery-tmp-$(as_recovery id -u)"
+    if as_recovery install -d -m 700 "$dir" &&
+        as_recovery env TMPDIR="$dir" TMUX_TMPDIR="$dir" tmux new-session -d -s recovery-check 'sleep 20' &&
+        as_recovery env TMPDIR="$dir" TMUX_TMPDIR="$dir" tmux kill-session -t recovery-check; then
+        echo ok
+    else
+        echo failed
+    fi 2>/dev/null
+}
+
+openrouter=$(route openrouter)
+subscription=$(route subscription)
+tmux=$(terminal)
+keys=$(grep -c '^command="/usr/local/bin/magenta-recovery ' "$HOME_DIR/.ssh/authorized_keys" 2>/dev/null) || keys=0
+issue=off
+if [ -s "$HOME_DIR/.config/magenta/alert_github_token" ]; then issue=on; fi
+log=off
+if grep -qx yes "$HOME_DIR/.config/magenta/log_kept" 2>/dev/null; then log=on; fi
+
+echo "openrouter=$openrouter subscription=$subscription tmux=$tmux keys=$keys issue=$issue log=$log"
+[ "$openrouter" = ok ] && [ "$subscription" = ok ] && [ "$tmux" = ok ] && [ "$keys" -gt 0 ]

@@ -51,6 +51,16 @@
     group: root
     mode: '0755'
 
+# Asked by maybelle once a day (check-recovery.sh there; cron-health's "recovery opens" stage tells #ops): does each
+# route still answer, in the terminal a person would get? Nothing opened it otherwise (magent and re, 27 Dec 2026).
+- name: Whether it opens (recovery-check)
+  copy:
+    src: recovery-check
+    dest: /usr/local/bin/recovery-check
+    owner: root
+    group: root
+    mode: '0750'
+
 # `magenta.sh rescue-disk`: the same login, one word, no agent. Frees Docker's
 # space when hunter's disk is full, which is when the session above can't open.
 - name: The disk rescue (rescue-disk)
@@ -190,7 +200,16 @@
     owner: recovery
     group: recovery
 
-# Pinned, as in the hunter image (Dockerfile): the version re runs on.
+# Pinned, as in the hunter image (Dockerfile): the version re runs on. Asked what's there first: `creates` alone
+# saw Pi 1.1.0 from October and never installed the 1.5.2 pinned on 11 Nov.
+- name: Which Pi recovery has
+  command: >-
+    /home/recovery/.local/node/bin/node -p
+    "require('/home/recovery/.local/pi/lib/node_modules/@earendil-works/pi-coding-agent/package.json').version"
+  register: recovery_pi_there
+  changed_when: false
+  failed_when: false
+
 - name: Install Pi for recovery
   become: yes
   become_user: recovery
@@ -201,7 +220,7 @@
     PATH: "/home/recovery/.local/node/bin:/usr/bin:/bin"
   args:
     chdir: /home/recovery
-    creates: "/home/recovery/.local/pi/lib/node_modules/@earendil-works/pi-coding-agent/package.json"
+  when: recovery_pi_there.stdout | default('') | trim != recovery_pi_version
 
 - name: Pi's directories
   file:
@@ -263,6 +282,16 @@
   copy:
     dest: /home/recovery/.config/magenta/alert_repo
     content: "{{ recovery_alert_repo | default('') }}"
+    owner: recovery
+    group: recovery
+    mode: '0600'
+
+# The log's key has two halves, the private one in the vault and the public one in hunter's inventory, and nothing
+# reaches maybelle without both. What the alert says of the log, and what recovery-check says, is read from here.
+- name: Whether the session goes to maybelle
+  copy:
+    dest: /home/recovery/.config/magenta/log_kept
+    content: "{{ 'yes' if (recovery_log_private_key | default('') | length > 0 and recovery_log_public_key | default('') | trim is match('ssh-')) else 'no' }}\n"
     owner: recovery
     group: recovery
     mode: '0600'

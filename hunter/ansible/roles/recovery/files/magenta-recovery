@@ -24,7 +24,14 @@ export TMUX_TMPDIR="$TMPDIR"
 install -d -m 700 "$TMPDIR"
 FREE_KB=$(df -Pk / 2>/dev/null | awk 'NR==2 {print $4}')
 
-if [ "${1:-}" = "--session" ]; then
+# What recovery-check asks of each route once a day, and the answer it wants. --check starts the same program
+# as --session, with the same key, model, rules and gate, but for one question, no tools and no transcript.
+# Only root on hunter runs it: a login's own words never reach here (below).
+QUESTION="This is the daily check that recovery opens. Answer with the one word READY and nothing else."
+
+if [ "${1:-}" = "--session" ] || [ "${1:-}" = "--check" ]; then
+    check=no
+    if [ "$1" = "--check" ]; then check=yes; fi
     # Inside tmux. A credential goes into this process's environment only,
     # never onto a command line where ps would show it.
     route="${2:-}"
@@ -35,7 +42,7 @@ if [ "${1:-}" = "--session" ]; then
             if [ ! -r "$KEYS/openrouter_key" ]; then
                 echo "No OpenRouter key on hunter (recovery_openrouter_api_key or model_openrouter_api_key in the vault)."
                 echo "Try: magenta.sh recovery --subscription"
-                sleep 30
+                [ "$check" = yes ] || sleep 30   # long enough to read, before tmux closes
                 exit 1
             fi
             OPENROUTER_API_KEY="$(cat "$KEYS/openrouter_key")"
@@ -48,6 +55,7 @@ if [ "${1:-}" = "--session" ]; then
                 echo "⚠ / has under 100MB free (${FREE_KB:-0} KB): writing Pi session in RAM ($TMPDIR/pi-sessions) for audit shipping" >&2
                 pi_extra=(--session-dir "$TMPDIR/pi-sessions" --offline)
             fi
+            if [ "$check" = yes ]; then pi_extra+=(--no-session --no-tools -p "$QUESTION"); fi
             exec "$HOME/.local/pi/bin/pi" "${pi_extra[@]}" --model openrouter/anthropic/claude-opus-5.5
             ;;
         subscription)
@@ -56,7 +64,9 @@ if [ "${1:-}" = "--session" ]; then
                 CLAUDE_CODE_OAUTH_TOKEN="$(cat "$KEYS/claude_token")"
                 export CLAUDE_CODE_OAUTH_TOKEN
             fi
-            exec "$HOME/.local/bin/claude" --model opus --mcp-config "$KEYS/mcp.json"
+            claude_extra=()
+            if [ "$check" = yes ]; then claude_extra=(--no-session-persistence --tools "" -p "$QUESTION"); fi
+            exec "$HOME/.local/bin/claude" --model opus --mcp-config "$KEYS/mcp.json" "${claude_extra[@]}"
             ;;
         *)
             echo "magenta-recovery: no such route: '$route'" >&2

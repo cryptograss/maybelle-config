@@ -262,3 +262,63 @@ def test_deploys_red_when_stale_and_cannot_wait_after_two_failures(tmp_path, nam
     assert run((5, 'successful'), (3, 'FAILED'), (1, 'FAILED')) == (3, '2 deploys in a row have failed')
     code, why = run((12, 'successful'))
     assert code == 1 and why.startswith('no deploy for 1')
+
+
+# --- recovery opens: the stage, and the script on maybelle that asks hunter ---
+
+GOOD = 'openrouter=ok subscription=ok tmux=ok keys=3 issue=off log=off'
+BAD = GOOD.replace('subscription=ok', 'subscription=failed(exit-1)')
+
+
+def recovery(tmp_path, *lines):
+    (tmp_path / 'log').write_text(''.join(line + '\n' for line in lines))
+    code, last = stage('recovery opens', '/var/log/recovery-check.log', tmp_path)
+    return code, last, (tmp_path / '.alarm' / 'recovery opens').read_text().split(' ', 1)[1].strip()
+
+
+def test_recovery_green_on_a_good_answer_a_day_old(tmp_path):
+    assert recovery(tmp_path, f'{iso(30)} RED {BAD}', f'{iso(24)} OK {GOOD}') == (0, 'OK', '')
+
+
+def test_recovery_red_says_which_route_or_that_nobody_looked(tmp_path):
+    code, _, why = recovery(tmp_path, f'{iso(1)} RED {BAD}')
+    assert code == 1 and why == BAD
+    assert recovery(tmp_path, f'{iso(1)} UNREACHABLE no ssh from maybelle to hunter')[::2] == (1, 'no ssh from maybelle to hunter')
+    assert recovery(tmp_path, f'{iso(27)} OK {GOOD}')[::2] == (1, 'not tried for 27 hours')
+    assert recovery(tmp_path)[::2] == (1, 'check-recovery.sh has never run')
+
+
+@pytest.fixture
+def ask_hunter(tmp_path):
+    [task] = [t for play in PLAYBOOK for t in play['tasks'] if t.get('name') == 'Recovery check script']
+    log, script, ssh = tmp_path / 'log', tmp_path / 'check.sh', tmp_path / 'bin/ssh'
+    script.write_text(task['copy']['content'].replace('/var/log/recovery-check.log', str(log)))
+    ssh.parent.mkdir()
+
+    def run(says, code):
+        ssh.write_text(f'#!/bin/bash\ntouch {tmp_path}/asked\necho "{says}"\nexit {code}\n')
+        ssh.chmod(0o755)
+        (tmp_path / 'asked').unlink(missing_ok=True)
+        subprocess.run(['bash', str(script)], check=True, env={**os.environ, 'PATH': f'{ssh.parent}:{os.environ["PATH"]}'})
+        return (tmp_path / 'asked').exists(), log.read_text().splitlines()[-1].split(' ', 1)[1]
+    return log, run
+
+
+def test_check_recovery_writes_down_what_hunter_says(ask_hunter):
+    log, run = ask_hunter
+    log.write_text('')
+    assert run(BAD, 1) == (True, f'RED {BAD}')
+    assert run('', 127)[1].startswith('MISSING')
+    assert run('', 255)[1].startswith('UNREACHABLE')
+    assert run('error: token sk-or-abc', 1)[1] == 'UNKNOWN recovery-check ended 1 and said nothing'  # its words stay there
+    assert run(GOOD, 0) == (True, f'OK {GOOD}')
+
+
+def test_check_recovery_asks_once_a_day_but_again_each_hour_while_red(ask_hunter):
+    log, run = ask_hunter
+    log.write_text(f'{iso(22)} OK {GOOD}\n')
+    assert run(GOOD, 0)[0] is False
+    log.write_text(f'{iso(23.1)} OK {GOOD}\n')
+    assert run(GOOD, 0)[0] is True
+    log.write_text(f'{iso(0.9)} RED {BAD}\n')
+    assert run(GOOD, 0) == (True, f'OK {GOOD}')
