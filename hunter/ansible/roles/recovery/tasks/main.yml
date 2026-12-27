@@ -52,7 +52,8 @@
     mode: '0755'
 
 # Asked by maybelle once a day (check-recovery.sh there; cron-health's "recovery opens" stage tells #ops): does each
-# route still answer, in the terminal a person would get? Nothing opened it otherwise (magent and re, 27 Dec 2026).
+# route still answer, in the terminal a person would get? Otherwise
+# only a person opening it finds out, on the day they need it (magent and re, 27 Dec 2026).
 - name: Whether it opens (recovery-check)
   copy:
     src: recovery-check

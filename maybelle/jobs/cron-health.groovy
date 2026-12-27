@@ -375,8 +375,8 @@ pipelineJob('cron-health') {
                             }
                         }
 
-                        // The emergency way into hunter, tried once a day (check-recovery.sh): nothing else opens it, so
-                        // a dead token or a broken install would be found on the day it's needed.
+                        // The emergency way into hunter, tried once a day (check-recovery.sh): otherwise a dead
+                        // token or a broken install is found by a person, on the day they need it.
                         stage('recovery opens') {
                             steps {
                                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {

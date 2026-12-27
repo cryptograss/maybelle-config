@@ -10,6 +10,7 @@ import pytest
 
 FILES = Path(__file__).resolve().parent / 'files'
 KEY = 'command="/usr/local/bin/magenta-recovery --as {}",restrict,pty ssh-ed25519 AAAA {}\n'
+GATES = {'openrouter': '.pi/agent/extensions/recovery-gate.ts', 'subscription': '.claude/settings.json'}
 
 
 def program(path, script):
@@ -20,10 +21,12 @@ def program(path, script):
 
 @pytest.fixture
 def home(tmp_path):
-    for d in ('.config/magenta', '.ssh'):
+    for d in ('.config/magenta', '.ssh', '.pi/agent/extensions', '.claude'):
         (tmp_path / d).mkdir(parents=True)
     (tmp_path / '.config/magenta/openrouter_key').write_text('or-secret')
     (tmp_path / '.config/magenta/claude_token').write_text('cc-secret')
+    for gate in GATES.values():
+        (tmp_path / gate).write_text('its permissions')
     (tmp_path / '.ssh/authorized_keys').write_text('# people\n' + KEY.format('a', 'a') + KEY.format('b', 'b'))
     says = 'printf "%s\\n" "$@" > "$HOME/{0}.args"; [ -n "${1}" ] || exit 9; echo READY\n'
     program(tmp_path / '.local/pi/bin/pi', says.format('pi', '{OPENROUTER_API_KEY:-}'))
@@ -60,6 +63,20 @@ def test_red_when_a_route_does_not_answer_and_the_other_still_counts(home, route
     code, said = check(home, RECOVERY_LIMIT='1')
     assert code == 1 and said.pop(route) == word
     assert [said[k] for k in ('openrouter', 'subscription') if k in said] == ['ok']
+
+
+@pytest.mark.parametrize('route', GATES)
+def test_red_when_a_route_has_lost_its_permissions_though_it_answers(home, route):
+    (home / GATES[route]).unlink()
+    code, said = check(home)
+    assert code == 1 and said[route] == 'no-gate'
+    assert [said[r] for r in GATES if r != route] == ['ok']
+
+
+def test_the_gates_are_where_the_role_puts_them():
+    tasks = (FILES.parent / 'tasks/main.yml').read_text()
+    assert 'dest: extensions/recovery-gate.ts' in tasks and 'dest: settings.json' in tasks
+    assert '/home/recovery/.pi/agent/{{ item.dest }}' in tasks and '/home/recovery/.claude/{{ item.dest }}' in tasks
 
 
 def test_one_bad_minute_is_asked_again(home):

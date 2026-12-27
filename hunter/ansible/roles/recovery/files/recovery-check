@@ -5,7 +5,8 @@
 #
 # Run as root on hunter, by maybelle, once a day (check-recovery.sh in maybelle-config's maybelle.yml), or by hand.
 # Each route is asked one question by the program a person would get (magenta-recovery --check), and has to
-# answer. tmux has to open a session where a login does. keys is how many people's keys open it.
+# answer, and the file that holds its permissions has to be there (no-gate). tmux has to open a session where a
+# login does. keys is how many people's keys open it.
 #
 # issue and log say whether opening it files a GitHub issue, and whether the session goes to maybelle: they're
 # told, not counted, since each is off until a person sets its key (the vault, and hunter's inventory).
@@ -47,8 +48,10 @@ ask() {  # ask <route>: ok, or what went wrong, in a word or two
     esac
 }
 
-route() {  # a provider's bad minute isn't recovery's: ask once more before saying so
+route() {  # route <route> <its permissions>. A provider's bad minute isn't recovery's: ask once more before saying so
     local first
+    # What makes it ask the person before it changes anything. Without the file Pi starts all the same, and asks nobody.
+    if [ ! -s "$HOME_DIR/$2" ]; then echo no-gate; return; fi
     first=$(ask "$1")
     if [ "$first" = ok ]; then echo ok; return; fi
     sleep "$AGAIN"
@@ -66,8 +69,8 @@ terminal() {  # where magenta-recovery keeps tmux's socket; its own session name
     fi 2>/dev/null
 }
 
-openrouter=$(route openrouter)
-subscription=$(route subscription)
+openrouter=$(route openrouter .pi/agent/extensions/recovery-gate.ts)
+subscription=$(route subscription .claude/settings.json)
 tmux=$(terminal)
 keys=$(grep -c '^command="/usr/local/bin/magenta-recovery ' "$HOME_DIR/.ssh/authorized_keys" 2>/dev/null) || keys=0
 issue=off
