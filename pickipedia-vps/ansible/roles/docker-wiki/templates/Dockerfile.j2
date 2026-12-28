@@ -82,6 +82,12 @@ RUN printf '\n# See Dockerfile: subpage titles need encoded slashes preserved.\n
     && sed -i 's|<VirtualHost \*:80>|<VirtualHost *:80>\n\tAllowEncodedSlashes NoDecode|' /etc/apache2/sites-available/000-default.conf
 
 # PHP configuration matching current production settings
+#
+# opcache.revalidate_freq = 0: every request runs the code that is on disk. Deploys are an rsync into the bind mount,
+# with no restart, and at 60 each file was looked at again on its own minute: for up to a minute after a deploy the
+# wiki ran some new files with some old ones. On 28 Dec 2026 the smoke test died on a PHP Error 30 seconds after a
+# deploy whose new Hooks.php asks PostData.php for a new constant; those two files, swapped under a cache set that way,
+# give that Error until the old one is looked at again. Looking costs a stat per file, a few milliseconds a page.
 RUN { \
     echo 'memory_limit = 256M'; \
     echo 'upload_max_filesize = 2G'; \
@@ -100,7 +106,7 @@ RUN { \
     echo 'opcache.memory_consumption = 256'; \
     echo 'opcache.max_accelerated_files = 10000'; \
     echo 'opcache.validate_timestamps = 1'; \
-    echo 'opcache.revalidate_freq = 60'; \
+    echo 'opcache.revalidate_freq = 0'; \
     echo ''; \
     echo '; APCu'; \
     echo 'apc.enabled = 1'; \

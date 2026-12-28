@@ -68,6 +68,18 @@ def test_the_same_commit_is_not_smoked_again_within_the_hour_and_a_new_one_is(tm
     assert len(smoke(tmp_path, build(tmp_path, commit='def5678'), every=0)) == 3  # an hour on, as it were
 
 
+def test_only_a_pass_earns_the_hour_a_run_that_did_not_pass_is_tried_again_at_the_next_deploy(tmp_path):
+    assert ' COULD-NOT-RUN ' in smoke(tmp_path, build(tmp_path, CRASHING))[-1]
+    assert ' FAILED ' in smoke(tmp_path, build(tmp_path, FAILING))[-2]
+    assert ' OK ' in smoke(tmp_path, build(tmp_path))[-1]
+    assert len(smoke(tmp_path, build(tmp_path, FAILING))) == 4  # rests: the same commit passed just now
+
+
+def test_the_wiki_runs_the_code_on_disk_so_a_deploy_is_never_half_old_files():
+    wiki = (MAYBELLE.parent / 'pickipedia-vps/ansible/roles/docker-wiki/templates/Dockerfile.j2').read_text()
+    assert "echo 'opcache.validate_timestamps = 1'" in wiki and "echo 'opcache.revalidate_freq = 0'" in wiki
+
+
 def test_a_build_without_the_smoke_test_says_so(tmp_path):
     lines = smoke(tmp_path, build(tmp_path, None))
     assert ' SMOKE COULD-NOT-RUN abc1234 no smoke.py in this build' in lines[0]

@@ -9,8 +9,10 @@
 # GET requests, no sign-in, about 18 seconds and 340 checks on 11 Dec.
 #
 # The wiki is rebuilt and deployed every few minutes, mostly with nothing new in it, so the smoke runs when the
-# deploy carries a commit it hasn't checked yet, or when its last run is an hour old (SMOKE_EVERY_MINUTES): pages
-# people edit change what the wiki shows without any commit, and an hour is how long that can go unread.
+# deploy carries a commit it hasn't passed yet, or when its last pass is an hour old (SMOKE_EVERY_MINUTES): pages
+# people edit change what the wiki shows without any commit, and an hour is how long that can go unread. Only a pass
+# earns the hour's rest: after a run that failed or couldn't run, the next deploy, minutes later, tries again, so one
+# passing hiccup isn't an hour's red (28 Dec 2026) and a fix shows as soon as it's out.
 #
 # One line in the log for each run, which cron-health's "pickipedia smoke" stage reads, and which says so in #ops
 # (report-alarm.sh) when it turns red or green again:
@@ -49,7 +51,6 @@ read -r LAST_COMMIT LAST_AT < "$STATE_DIR/last" 2>/dev/null
 if [ "$LAST_COMMIT" = "$COMMIT" ] && [ $(( NOW - ${LAST_AT:-0} )) -lt $(( EVERY_MINUTES * 60 )) ]; then
     exit 0
 fi
-echo "$COMMIT $NOW" > "$STATE_DIR/last"
 
 if [ ! -f "$SMOKE" ]; then
     say "COULD-NOT-RUN $COMMIT no smoke.py in this build, at $SMOKE"
@@ -62,6 +63,7 @@ TALLY=$(printf '%s\n' "$OUT" | grep -E '^[0-9]+ checks: ' | tail -1)
 
 if [ "$CODE" = 0 ] && [ -n "$TALLY" ]; then
     say "OK $COMMIT $TALLY"
+    echo "$COMMIT $NOW" > "$STATE_DIR/last"
 elif [ "$CODE" = 1 ] && [ -n "$TALLY" ]; then
     say "FAILED $COMMIT $TALLY"
     printf '%s\n' "$OUT" | grep 'FAILED' | grep -v -E '^[0-9]+ checks: ' | head -20 | sed 's/^/    /' >> "$LOG"
