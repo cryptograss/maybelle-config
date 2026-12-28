@@ -17,10 +17,30 @@ pipelineJob('cron-health') {
 
                     options {
                         disableConcurrentBuilds()
+                        // A run caught by a Jenkins restart used to come back and hang, holding up every later one
+                        // (26 Dec 2026: no check ran for over ten minutes after a redeploy). It ends instead; and
+                        // no run, hung or waiting, goes on past this.
+                        disableResume()
+                        timeout(time: 15, unit: 'MINUTES')
                         buildDiscarder(logRotator(numToKeepStr: '50'))
                     }
 
                     stages {
+                        // Every other job here, asked of Jenkins: one that keeps failing, or has stopped, is an alarm
+                        // of its own (check-jenkins-jobs.py writes a file for each beside the stages').
+                        stage('jenkins jobs') {
+                            steps {
+                                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                                    sh """
+                                        mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/jenkins jobs"' EXIT
+                                        echo "=== jenkins jobs ==="
+                                        python3 /var/jenkins_home/bin/check-jenkins-jobs.py "\\$WORKSPACE/.alarm"
+                                        echo "OK"
+                                    """
+                                }
+                            }
+                        }
+
                         stage('arthel rsync (NFS deploy)') {
                             steps {
                                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
