@@ -1,0 +1,18 @@
+[Unit]
+Description=This month's address-to-town databases, from DB-IP
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User={{ ip_places_user }}
+Group={{ ip_places_user }}
+Environment=IP_PLACES_HOME={{ ip_places_home }}
+ExecStart=/usr/bin/python3 -B {{ ip_places_code }} fetch
+TimeoutStartSec=600
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths={{ ip_places_home }}
+PrivateTmp=yes

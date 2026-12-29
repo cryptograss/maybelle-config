@@ -1,0 +1,5 @@
+---
+# Which town a reader's address is in, from DB-IP's free databases kept on this box (files/ip_places.py).
+ip_places_home: /var/lib/ip-places     # city.mmdb and asn.mmdb, about 135 MB
+ip_places_user: caddy                  # fetches them; the traffic rollup, which reads them, runs as Caddy too
+# where_port and ip_places_code are the box's (its inventory): the caddy and goaccess roles read them too.

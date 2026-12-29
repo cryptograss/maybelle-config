@@ -62,14 +62,15 @@ def read(ts, uri, ip='203.0.113.7', agent=BROWSER, referer=None, host='pickipedi
                    referer=f'https://{host}{uri}', host=host, dest='style'))
 
 
-def run(tmp, log='access.log'):
+def run(tmp, log='access.log', places=None):
     """One run of the rollup over tmp/<log>, as the timer runs it. Returns what it serves."""
     out = tmp / 'served' / 'traffic.json'
     out.parent.mkdir(exist_ok=True)
     (tmp / 'state').mkdir(exist_ok=True)
     done = subprocess.run([sys.executable, str(ROLLUP), '--log', str(tmp / log),
                            '--state', str(tmp / 'state'), '--out', str(out),
-                           '--site', 'pickipedia', '--host', 'pickipedia.xyz'],
+                           '--site', 'pickipedia', '--host', 'pickipedia.xyz',
+                           *(['--places', str(places)] if places else [])],
                           capture_output=True, text=True, timeout=120)
     assert done.returncode == 0, done.stderr
     return json.loads(out.read_text())
@@ -524,3 +525,85 @@ def test_a_form_sent_from_our_page_is_not_evidence(tmp_path, now, method):
     assert three['visits'] == {'people': 1, 'crawlers': 3, 'ours': 0}
     assert three['views'] == 1 and three['pages'] == [{'what': '/wiki/Doc_Watson', 'n': 1}]
     assert three['requests'] == {'people': 2, 'crawlers': 9, 'ours': 0}
+
+
+# ---- where people are (Justin, #interfaces, 29 Dec 2026) ----------------------------------------------------
+
+# A stand-in for roles/ip-places/files/ip_places.py: towns by the address's last number.
+PLACES = """
+TOWNS = {'7': ('Tampa, Florida', 27.95, -82.46), '8': ('St. Petersburg, Florida', 27.77, -82.64),
+         '9': ('Raleigh, North Carolina', 35.78, -78.64), '10': ('Floyd, Virginia', 36.91, -80.32)}
+class Places:
+    def ready(self):
+        return True
+    def data_centre(self, address):
+        return address.endswith('.99')
+    def town(self, address):
+        at = TOWNS.get(address.split('.')[-1])
+        return at and dict(zip(('place', 'lat', 'lon'), at))
+"""
+
+
+@pytest.fixture
+def towns_on(tmp_path):
+    code = tmp_path / 'ip_places.py'
+    code.write_text(PLACES)
+    return lambda: run(tmp_path, places=code)
+
+
+def visits(now, last, n, net='203.0.113'):
+    """n visits, each by a different browser at one address."""
+    return ''.join(read(now - 600 + i, '/index.php?title=Doc_Watson', ip=f'{net}.{last}',
+                        agent=f'{BROWSER} v{i}') for i in range(n))
+
+
+def test_visits_are_counted_by_town_and_a_town_near_a_bigger_one_with_it(tmp_path, now, towns_on):
+    (tmp_path / 'access.log').write_text(visits(now, 7, 5) + visits(now, 8, 2) + visits(now, 9, 3)
+                                         + visits(now, 10, 2) + visits(now, 99, 1) + visits(now, 50, 1))
+    body = towns_on()
+    rows = body['windows']['24h']['places']
+    assert (rows[0]['what'], rows[0]['n']) == ('Tampa, Florida', 7)
+    assert abs(rows[0]['lat'] - 27.95) < 0.1 and abs(rows[0]['lon'] + 82.46) < 0.1
+    said = {row['what']: row['n'] for row in rows}
+    assert said == {'Tampa, Florida': 7, 'Raleigh, North Carolina': 3, 'elsewhere in Virginia': 2,
+                    'a data centre or a VPN': 1, 'nobody can say': 1}
+    assert {row['what']: row['n'] for row in body['where']['places']} == said
+    assert sum(said.values()) == body['windows']['24h']['visits']['people']
+
+
+def test_robots_are_nowhere_and_neither_is_a_browser_that_draws_nothing(tmp_path, now, towns_on):
+    (tmp_path / 'access.log').write_text(line(now - 60, '/', agent=CRAWLER) + line(now - 50, '/', ip='203.0.113.8'))
+    assert towns_on()['windows']['24h']['places'] == []
+
+
+def test_a_town_of_few_visits_and_every_address_stay_out_of_what_is_served(tmp_path, now, towns_on):
+    (tmp_path / 'access.log').write_text(visits(now, 10, 2))
+    towns_on()
+    served = (tmp_path / 'served' / 'traffic.json').read_text()
+    assert 'Floyd' not in served and '203.0.113' not in served
+    assert '203.0.113' not in ''.join(p.read_text() for p in (tmp_path / 'state').iterdir())
+
+
+def test_the_days_outlast_the_hours(tmp_path, now, towns_on):
+    (tmp_path / 'access.log').write_text(visits(now, 7, 4))
+    towns_on()
+    kept = json.loads((tmp_path / 'state' / 'days.json').read_text())
+    old = time.strftime('%Y-%m-%d', time.gmtime(now - 40 * 86400))
+    gone = time.strftime('%Y-%m-%d', time.gmtime(now - 200 * 86400))
+    kept['days'][old] = {'Tampa, Florida': 10}
+    kept['days'][gone] = {'Tampa, Florida': 1000}
+    (tmp_path / 'state' / 'days.json').write_text(json.dumps(kept))
+    body = towns_on()
+    assert body['where']['since'] == old
+    assert body['where']['places'][0]['n'] == 14
+    assert body['windows']['7d']['places'][0]['n'] == 4
+
+
+def test_a_box_that_begins_to_count_towns_counts_its_logs_again_once(tmp_path, now, towns_on):
+    (tmp_path / 'access.log').write_text(visits(now, 7, 4))
+    assert 'places' not in run(tmp_path)['windows']['24h']       # as magenta's box runs it
+    assert 'where' not in run(tmp_path)
+    for _ in range(2):
+        body = towns_on()
+        assert body['windows']['24h']['visits']['people'] == 4   # started again, not added to
+        assert body['windows']['24h']['places'][0]['n'] == 4

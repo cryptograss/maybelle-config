@@ -120,10 +120,12 @@
     - wiki-secrets       # LocalSettings.local.php, before anything connects to the database
     - docker-wiki        # Apache+PHP in Docker (replaces nginx + php-fpm)
     - caddy              # SSL termination, reverse proxy to container on :8080
+    - ip-places          # Which town a reader is in, for /where and the rollup (shared/ansible/roles); after caddy, before goaccess
     - role: goaccess     # Traffic dashboard at /stats/, from Caddy's access log (shared/ansible/roles); after caddy
       vars:
         goaccess_site: pickipedia
         goaccess_public_host: "{{ domain_name }}"
+        goaccess_places: "{{ ip_places_code }}"   # and it counts visits by town
     - rabbithole-shell   # Static files served at /rabbithole/ same-origin with wiki
     - rabbithole-together  # A shared rabbithole's relay, at /together/; after rabbithole-shell, whose checkout it runs
     - mediawiki

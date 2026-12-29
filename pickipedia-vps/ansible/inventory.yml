@@ -105,6 +105,10 @@ all:
     # https://{{ domain_name }}/together/. Two things have to agree on it,
     # so it is said once.
     together_port: 8765
+    # /where's own port, on loopback: the ip-places role listens on it and Caddy hands it /where. And the code
+    # that answers it, which the traffic rollup counts towns with too.
+    where_port: 7892
+    ip_places_code: /usr/local/lib/ip-places/ip_places.py
 
     # MediaWiki version
     mediawiki_version: "1.43.6"

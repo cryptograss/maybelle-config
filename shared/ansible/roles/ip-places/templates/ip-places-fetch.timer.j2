@@ -1,0 +1,10 @@
+[Unit]
+Description=Look for this month's address-to-town databases, daily
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=3h
+Persistent=true
+
+[Install]
+WantedBy=timers.target
