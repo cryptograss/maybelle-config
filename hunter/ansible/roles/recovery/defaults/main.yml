@@ -4,5 +4,6 @@
 # node-<version>-linux-x64.tar.xz. Change both together.
 recovery_node_version: v22.23.3
 recovery_node_sha256: df450af89261115ef9f9e3830c3eeb2cc9213b63c720b1af623cb5dcbe2e02de
-# As in the hunter image.
+# Recovery's own pin. The hunter image's Pi (Dockerfile PI_VERSION) is newer: raise this one only
+# after files/recovery-gate.ts has been tried on that version, since the gate is a Pi extension.
 recovery_pi_version: 1.5.2

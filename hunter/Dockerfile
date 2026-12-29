@@ -53,7 +53,7 @@ RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
 # Pi, the open-source harness other agents run on (memory-lane poller/pi_harness.py).
 # Pinned: the runner's translation was written against this version's output.
 # Its built-in model list is the Mood's model menu, so a new model needs a new Pi.
-ARG PI_VERSION=1.5.2
+ARG PI_VERSION=1.12.0
 RUN npm install -g @earendil-works/pi-coding-agent@${PI_VERSION}
 
 # PickiPedia's MCP server, as every agent and magent run it: our fork of
