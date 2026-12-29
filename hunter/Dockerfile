@@ -61,7 +61,7 @@ RUN npm install -g @earendil-works/pi-coding-agent@${PI_VERSION}
 # as proposed, so the wiki's verification gate takes them. Upstream's doesn't,
 # and the gate refuses its edits. Pinned: merging the fork changes nothing
 # that runs until this line does. Outside /home, so no mount hides it.
-ARG PICKIPEDIA_MCP_COMMIT=776b1019c6aa6f5b764eadc30d31e2f13680b513
+ARG PICKIPEDIA_MCP_COMMIT=0999b90b67c65a0229f68aec42ad9ac7525be996
 RUN git clone --quiet https://github.com/cryptograss/pickipedia-mcp.git /opt/pickipedia-mcp \
     && cd /opt/pickipedia-mcp && git checkout --quiet "$PICKIPEDIA_MCP_COMMIT" \
     && npm ci --ignore-scripts --no-audit --no-fund && npm run build \
