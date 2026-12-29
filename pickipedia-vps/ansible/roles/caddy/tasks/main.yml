@@ -224,6 +224,15 @@
               reverse_proxy 127.0.0.1:{{ together_port }}
           }
 
+          # Which town whoever asks is in, by their address: the Main Page
+          # shows the scene nearest it (Justin, #interfaces, 29 Dec 2026).
+          # Looked up on this box, by the ip-places role's service, which
+          # writes nothing down. Until it runs, this is 502 and the page
+          # guesses from the clock.
+          handle /where {
+              reverse_proxy 127.0.0.1:{{ where_port }}
+          }
+
           handle {
               reverse_proxy 127.0.0.1:8080
           }

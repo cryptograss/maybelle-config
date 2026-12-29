@@ -14,7 +14,9 @@ ExecStart=/usr/local/bin/traffic-rollup.py \
     --state {{ traffic_state_dir }} \
     --out {{ goaccess_dir }}/traffic.json \
     --site {{ goaccess_site }} \
-    --host {{ goaccess_public_host }}
+    --host {{ goaccess_public_host }}{% if goaccess_places %} \
+    --places {{ goaccess_places }}{% endif %}
+
 # The first runs read the rolled logs beside the live one, oldest first, one a run, so the day and the
 # week are real within minutes rather than filling over a week. That is some seconds of CPU a run until
 # it has caught up, and the site comes first.

@@ -47,6 +47,15 @@ the open):
     asked for, is most of a fingerprint.
   - Paths that carry a live secret never reach the log at all (skip_log, in each site's Caddyfile).
 
+Where people are (Justin, #interfaces, 29 Dec 2026: "can we keep stats somewhere about where people are and
+thus figure out what scenes are most needed?"), on a box given --places: each visit by a person counts once
+for the town its address is in, looked up in a file on the box (roles/ip-places). The town is counted and the
+address isn't kept. Towns within METRO miles of a bigger one are counted with it, and a town with fewer than
+NAMED visits is served only as "elsewhere in" its state or country, since a village and a day can be one
+person. A data centre's address (most robots, most VPNs) says nothing of where anyone is: DATA_CENTRE. Days
+are kept for LATELY, in days.json beside hours.json, since which scene is wanted next is a question of
+months.
+
 Run as the caddy user, once a minute, by the timer beside this.  Usage:
 
   traffic-rollup.py --log /var/log/caddy/magenta-access.log --state /var/lib/traffic-rollup/magenta \
@@ -56,7 +65,9 @@ Run as the caddy user, once a minute, by the timer beside this.  Usage:
 import argparse
 import gzip
 import hashlib
+import importlib.util
 import json
+import math
 import os
 import re
 import secrets
@@ -80,9 +91,16 @@ HELD = 24
 PERSON = "a person's browser"     # how a person shows in the clients list: never one browser at a time
 CLAIM = 'calls itself a browser'  # a browser's user agent, and no page of ours drawn
 MOST = {'pages': 25, 'from': 15, 'followed': 12, 'missing': 6, 'clients': 12}  # rows a window shows
-KEEP = {'pages': 300, 'from': 120, 'followed': 120, 'missing': 40, 'clients': 60}  # rows an hour keeps
+KEEP = {'pages': 300, 'from': 120, 'followed': 120, 'missing': 40, 'clients': 60, 'places': 250}  # rows an hour keeps
 BIG = 20 * max(KEEP.values())  # rows an hour holds mid-run before it keeps only its busiest: a crawler
                                # walking a wiki would otherwise fill memory with one-ask paths
+DATA_CENTRE = 'a data centre or a VPN'
+NO_TELLING = 'nobody can say'
+METRO = 40                    # miles within which a town is counted with a bigger one: St. Pete with Tampa
+NAMED = 3                     # visits before a town is served by name
+TOWNS = 40                    # rows of places a window shows
+LATELY = 90                   # days of places kept, and added up into `where`: what scenes are wanted
+DAY_TOWNS = 300               # towns a day keeps by name
 MAX_LINES = 400_000           # lines read from the live log in one run: a minute's worth is ~400
 
 # What a page's query string may keep: enough to say which page it is, and nothing else -- MediaWiki's
@@ -305,7 +323,7 @@ def to_people(counts):
 
 def empty_hour():
     return {'req': dict.fromkeys(WHO, 0), 'visits': dict.fromkeys(WHO, 0), 'views': 0, 'bytes': 0,
-            'status': {}, 'pages': {}, 'from': {}, 'followed': {}, 'missing': {}, 'clients': {}}
+            'status': {}, 'pages': {}, 'from': {}, 'followed': {}, 'missing': {}, 'clients': {}, 'places': {}}
 
 
 def trim(bucket):
@@ -449,7 +467,7 @@ def tail_of_rolled(log, where, take, take_after):
     return read
 
 
-def counter(hours, seen, tells, state_dir, host, after=0):
+def counter(hours, seen, tells, state_dir, host, after=0, place_of=None):
     """A function that puts one log line into its hour's bucket, and remembers the newest line's time
     in `take.newest`. `seen` is the last time each visitor was heard, so a request after VISIT_GAP of
     quiet counts as a new visit; the backfill is given a `seen` of its own (catch_up says why).
@@ -463,7 +481,10 @@ def counter(hours, seen, tells, state_dir, host, after=0):
     its stylesheet -- is a person's too. Before 2 Dec every browser was a person on its word alone, and
     on PickiPedia that made 26,637 visits by people a day out of a sweep of one-ask visitors in browser
     clothing (Justin, #performance): over 12 Nov-2 Dec, 395,380 visitor-days asked /index.php over
-    HTTP/2 and 19,075 ever asked load.php, which every page drawn in a browser does."""
+    HTTP/2 and 19,075 ever asked load.php, which every page drawn in a browser does.
+
+    `place_of` names the town an address is in. A visit is asked about once, as it begins, and its town is
+    counted with it when it turns out to be a person's ('w', gone from the state an hour after the visit)."""
     newest = [0.0]
 
     def promote(visit):
@@ -472,6 +493,8 @@ def counter(hours, seen, tells, state_dir, host, after=0):
             begun = hours.get(visit['h'])
             if begun is not None:
                 to_people(begun['visits'])
+                if visit.get('w'):
+                    add(begun['places'], visit['w'])
         for hour, page, kind, what in visit.get('q') or ():
             bucket = hours.get(hour)
             if bucket is None:
@@ -537,6 +560,8 @@ def counter(hours, seen, tells, state_dir, host, after=0):
                 visit = tells[who] = {'h': hour, 'r': 0, 'c': int(fresh), 'q': []}
                 if fresh:
                     bucket['visits']['crawlers'] += 1
+                    if place_of:
+                        visit['w'] = place_of(req.get('remote_ip') or '')
             if (not visit['r'] and visit['q'] is not None and status < 400
                     and drew_ours(req, headers, path, page)):
                 promote(visit)
@@ -560,7 +585,99 @@ def counter(hours, seen, tells, state_dir, host, after=0):
     return take
 
 
-def window(hours, back, oldest=None):
+def places_by(path, spots):
+    """A function from an address to the name of its town, noting in `spots` where that town is. None when
+    this box has no ip_places.py, or no databases yet: then no towns are counted."""
+    if not path or not Path(path).exists():
+        return None
+    spec = importlib.util.spec_from_file_location('ip_places', path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    places = module.Places()
+    if not places.ready():
+        return None
+
+    def place_of(address):
+        if places.data_centre(address):
+            return DATA_CENTRE
+        town = places.town(address)
+        if not town:
+            return NO_TELLING
+        spots.setdefault(town['place'], [town['lat'], town['lon']])
+        return town['place']
+    return place_of
+
+
+def miles(a, b):
+    lat, lon, lat2, lon2 = map(math.radians, (*a, *b))
+    h = math.sin((lat2 - lat) / 2) ** 2 + math.cos(lat) * math.cos(lat2) * math.sin((lon2 - lon) / 2) ** 2
+    return 2 * 3958.8 * math.asin(min(1, math.sqrt(h)))
+
+
+def towns(counts, spots, most=TOWNS):
+    """Visits by town, most first: {'what', 'n', 'lat', 'lon'}. A town near a bigger one is counted with it, and
+    what is left with fewer than NAMED is served as "elsewhere in" its state or country, with no lat and lon."""
+    metros, rest = [], defaultdict(int)
+    for place, n in sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])):
+        at = spots.get(place)
+        if not at:
+            rest[place] += n
+            continue
+        for metro in metros:
+            if abs(metro['at'][0] - at[0]) < METRO / 69 + 0.01 and miles(metro['at'], at) <= METRO:
+                metro['n'] += n
+                break
+        else:
+            metros.append({'what': place, 'n': n, 'at': at})
+    rows = []
+    for metro in metros:
+        if metro['n'] >= NAMED:
+            rows.append({'what': metro['what'], 'n': metro['n'], 'lat': round(metro['at'][0], 1),
+                         'lon': round(metro['at'][1], 1)})
+        else:
+            rest['elsewhere in ' + metro['what'].rsplit(', ', 1)[-1]] += metro['n']
+    rows += [{'what': what, 'n': n} for what, n in rest.items()]
+    return sorted(rows, key=lambda row: (-row['n'], row['what']))[:most]
+
+
+def busiest(counts):
+    """A day's DAY_TOWNS busiest towns by name, and every visit from the rest under its state or country."""
+    rows = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    kept = dict(rows[:DAY_TOWNS])
+    for place, n in rows[DAY_TOWNS:]:
+        add(kept, place if place.startswith('elsewhere in ') else 'elsewhere in ' + place.rsplit(', ', 1)[-1], n)
+    return kept
+
+
+def keep_days(kept, hours, spots):
+    """Each day's visits by town, added up from its hours, beside the days already kept. A day is replaced only
+    by a fuller count of itself: its early hours leave the state before the last of it does, and a count started
+    again from the logs finds a day a file at a time."""
+    days = dict(kept.get('days') or {})
+    added = defaultdict(lambda: defaultdict(int))
+    for hour, bucket in hours.items():
+        for place, n in (bucket.get('places') or {}).items():
+            added[hour[:10]][place] += n
+    for day, counts in added.items():
+        if sum(counts.values()) >= sum((days.get(day) or {}).values()):
+            days[day] = busiest(counts)
+    oldest = day_before(datetime.now(timezone.utc).strftime('%Y-%m-%d'), LATELY)
+    days = {day: counts for day, counts in sorted(days.items()) if day > oldest}
+    named = {place for counts in days.values() for place in counts}
+    return {'days': days, 'spots': {place: at for place, at in spots.items() if place in named}}
+
+
+def lately(kept):
+    """The days kept, added up by town, and how many of them there are."""
+    counts = defaultdict(int)
+    for places in kept['days'].values():
+        for place, n in places.items():
+            counts[place] += n
+    return {'since': min(kept['days'], default=None), 'days': len(kept['days']),
+            'places': towns(counts, kept['spots'])}
+
+
+def window(hours, back, oldest=None, spots=None):
     """The last `back` hours, added up, and how far back it actually reaches: `since` is the first
     hour this box has counted at all, `full` whether that is older than the window's own start, and
     `hours` how many hours inside the window hold anything. Without those, a window with an hour of
@@ -574,7 +691,7 @@ def window(hours, back, oldest=None):
     first = hour_of(time.time() - back * 3600)
     req, visits, status = dict.fromkeys(WHO, 0), dict.fromkeys(WHO, 0), defaultdict(int)
     lists = {name: defaultdict(int) for name in MOST}
-    size, views, held = 0, 0, []
+    size, views, held, places = 0, 0, [], defaultdict(int)
     for hour, bucket in hours.items():
         if hour < first:
             continue
@@ -590,6 +707,8 @@ def window(hours, back, oldest=None):
         for name in lists:
             for what, n in bucket.get(name, {}).items():
                 lists[name][what] += n
+        for what, n in bucket.get('places', {}).items():
+            places[what] += n
     reaches = oldest or (min(held) if held else None)
     out = {'requests': req, 'visits': visits, 'views': views, 'bytes': size,
            'status': dict(sorted(status.items())),
@@ -597,6 +716,8 @@ def window(hours, back, oldest=None):
            'hours': len(held), 'full': bool(reaches) and reaches <= first}
     for name, rows in lists.items():
         out[name] = [{'what': what, 'n': n} for what, n in sorted(rows.items(), key=lambda kv: -kv[1])[:MOST[name]]]
+    if spots is not None:
+        out['places'] = towns(places, spots)
     return out
 
 
@@ -607,6 +728,7 @@ def main():
     ask.add_argument('--out', required=True, help='traffic.json: written where Caddy serves /stats/ from')
     ask.add_argument('--site', required=True)
     ask.add_argument('--host', default='', help='the site\'s own name, to tell a link followed here from a link in')
+    ask.add_argument('--places', default='', help='ip_places.py, to count visits by town; without it, no towns')
     args = ask.parse_args()
 
     store = Path(args.state) / 'hours.json'
@@ -614,7 +736,17 @@ def main():
         kept = json.loads(store.read_text())
     except (OSError, ValueError):
         kept = {}
-    if kept and kept.get('rules') != RULES:
+    days_file = Path(args.state) / 'days.json'
+    try:
+        days = json.loads(days_file.read_text())
+    except (OSError, ValueError):
+        days = {}
+    spots = days.get('spots') or {}
+    place_of = places_by(args.places, spots)
+    # Counting towns is a rule too: the first run that can starts again from the logs, so the week has them at
+    # once. A run that has lost the databases goes on with the count it has.
+    rules = f'{RULES}+places' if place_of or str(kept.get('rules')).endswith('+places') else RULES
+    if kept and kept.get('rules') != rules:
         # Counted by other rules -- before 2 Dec, every browser a person on its word. Hours like that
         # can't be added to these, and left alone they would hold the windows wrong for a week, so the
         # count starts again from the logs on disk: the live one now, and the rolled ones a file a
@@ -636,9 +768,10 @@ def main():
     host = args.host or args.site
 
     read, state = catch_up(args.log, state,
-                           counter(hours, seen, tells, args.state, host),
-                           counter(hours, old_seen, old_tells, args.state, host),
-                           lambda after: counter(hours, seen, tells, args.state, host, after=after))
+                           counter(hours, seen, tells, args.state, host, place_of=place_of),
+                           counter(hours, old_seen, old_tells, args.state, host, place_of=place_of),
+                           lambda after: counter(hours, seen, tells, args.state, host, after=after,
+                                                 place_of=place_of))
     for bucket in hours.values():
         trim(bucket)
 
@@ -655,8 +788,12 @@ def main():
         old_seen = {who: when for who, when in old_seen.items() if when > edge}
         old_tells = {who: visit for who, visit in old_tells.items() if who in old_seen}
 
-    write(store, {'rules': RULES, 'hours': hours, 'seen': seen, 'old_seen': old_seen, 'tells': tells,
+    write(store, {'rules': rules, 'hours': hours, 'seen': seen, 'old_seen': old_seen, 'tells': tells,
                   'old_tells': old_tells, 'log': state}, private=True)
+    counts_towns = str(rules).endswith('+places')
+    if counts_towns:
+        days = keep_days(days, hours, spots)
+        write(days_file, days, private=True)
     write(Path(args.out), {
         'site': args.site,
         'host': host,
@@ -664,8 +801,9 @@ def main():
         'read': read,
         'since': (min(hours) + ':00:00+00:00') if hours else None,
         'catching_up': left,
-        'windows': {name: window(hours, back, min(hours) if hours else None)
+        'windows': {name: window(hours, back, min(hours) if hours else None, spots if counts_towns else None)
                     for name, back in WINDOWS},
+        **({'where': lately(days)} if counts_towns else {}),
     })
     print(f'{args.site}: {read} lines, {len(hours)} hours kept, {left} rolled logs left to read')
 

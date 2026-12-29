@@ -74,6 +74,13 @@ class StandIn(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if self.path == '/where':
+            said = self.headers.get('X-Forwarded-For', '').encode()
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(said)))
+            self.end_headers()
+            self.wfile.write(said)
+            return
         if not self.path.endswith('/events'):
             self.send_response(404)
             self.send_header('Content-Length', '12')
@@ -129,7 +136,8 @@ def host(where, relay):
     # The names become plain-http addresses on this machine, so Caddy asks nobody for a certificate.
     said = dict(domain_name=f'http://127.0.0.1:{site}', www_domain=f'http://localhost:{site}', alias_domains=[],
                 mediawiki_root=str(where / 'wiki'), sitemap_dir=str(where / 'sitemap'), status_dir=str(where / 'status'),
-                firehose_dir=str(where / 'firehose'), firehose_file='firehose.xml', together_port=relay.port)
+                firehose_dir=str(where / 'firehose'), firehose_file='firehose.xml', together_port=relay.port,
+                where_port=relay.port)
     caddyfile = jinja2.Environment(undefined=jinja2.StrictUndefined).from_string(task['copy']['content']).render(said)
     caddyfile = swap(caddyfile, '/var/www/rabbithole/dist', str(dist), least=3)
     caddyfile = swap(caddyfile, '127.0.0.1:8080', f'127.0.0.1:{nobody}')
@@ -335,3 +343,20 @@ def test_only_the_relays_own_paths_are_the_relays(host, path):
     # Nobody listens where the wiki's container would be, so what is handed to it answers 502.
     status, location, _ = ask(host, path)
     assert (status, location) == (502, None)
+
+
+def test_where_is_told_who_asked_by_caddy_and_not_by_the_reader(host):
+    # The Main Page's nearest scene (Justin, #interfaces, 29 Dec 2026): the service names the town of the address
+    # Caddy says is asking, so an address a reader sends in its place must not get through.
+    conn = http.client.HTTPConnection(host, timeout=5)
+    try:
+        conn.request('GET', '/where', headers={'X-Forwarded-For': '203.0.113.7'})
+        answer = conn.getresponse()
+        assert (answer.status, answer.read()) == (200, b'127.0.0.1')
+    finally:
+        conn.close()
+
+
+@pytest.mark.parametrize('path', ['/where/else', '/wherever', '/wiki/Where'])
+def test_only_where_itself_is_the_towns(host, path):
+    assert ask(host, path)[0] == 502
