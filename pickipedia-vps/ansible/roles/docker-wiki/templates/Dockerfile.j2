@@ -10,6 +10,8 @@ FROM php:8.2.37-apache
 
 # Install PHP extensions needed by MediaWiki. ghostscript, poppler-utils and
 # librsvg2-bin draw PDF pages and SVGs (pickipedia LocalSettings: PdfHandler, rsvg).
+# exif reads a photo's rotate tag, which phones set in place of turning the picture: without it MediaWiki draws
+# such a photo's thumbnails sideways (found on a room's January poster, #jams-and-events, 31 Dec 2026).
 # python3 (its standard library and no more) and fonts-liberation, with librsvg2-bin, draw the picture a shared bacon
 # link shows, when somebody shares it (Justin, #connectome, 24 Dec 2026, 19:19Z; pickipedia:
 # assets/connectome/picture.php runs tools/card_picture.py). Liberation Serif stands in for the cards' Georgia.
@@ -37,6 +39,7 @@ RUN apt-get update && apt-get install -y \
         mysqli \
         opcache \
         gd \
+        exif \
         zip \
         calendar \
         bcmath \
