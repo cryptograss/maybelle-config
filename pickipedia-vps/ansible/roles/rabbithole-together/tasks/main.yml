@@ -39,6 +39,22 @@
   when: together_source.stat.exists
   register: together_code
 
+# What is said in a dig is kept in magenta, in a thread of #connectome (Justin, #connectome, 31 Dec 2026, 22:29Z). The
+# relay says it there with a key of its own: made from the secret the wiki signs its pushes to magenta with, as
+# memory-lane makes the same one (memory_viewer/settings.py, DIG_KEY), so the vault has nothing new to hold and the
+# relay never has that secret. Root's, and handed to the service by systemd. Without the secret in the vault there is
+# no key, and a dig's talk is live only.
+- name: The relay's key to magenta
+  ansible.builtin.copy:
+    content: "{{ ('digs:' ~ memory_lane_wiki_hook_secret) | hash('sha256') }}"
+    dest: "{{ together_dir }}/magenta-key"
+    owner: root
+    group: root
+    mode: '0600'
+  no_log: true
+  when: memory_lane_wiki_hook_secret is defined
+  register: together_key
+
 - name: The relay as a service
   ansible.builtin.template:
     src: rabbithole-together.service.j2
@@ -51,7 +67,7 @@
   ansible.builtin.systemd:
     name: rabbithole-together
     daemon_reload: true
-    state: "{{ 'restarted' if (together_code.changed or together_unit.changed) else 'started' }}"
+    state: "{{ 'restarted' if (together_code.changed or together_unit.changed or together_key.changed) else 'started' }}"
     enabled: yes
   when: together_source.stat.exists
 

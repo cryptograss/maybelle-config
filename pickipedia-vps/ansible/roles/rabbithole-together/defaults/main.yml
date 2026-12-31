@@ -6,3 +6,5 @@ together_tasks_max: 512
 # The most memory it may hold: each room keeps its newest post (64 KB at most), and the relay forgets a room after
 # a day with nobody in it.
 together_memory_max: 256M
+# Where what is said in a dig is kept: POST <this>/api/digs/say/ (magenta: conversations/services/digs.py).
+together_magenta: https://magenta.pickipedia.xyz
