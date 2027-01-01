@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 import pytest
+import yaml
 
 MAYBELLE = Path(__file__).resolve().parent.parent.parent
 spec = importlib.util.spec_from_file_location('jobs', MAYBELLE / 'scripts/check-jenkins-jobs.py')
@@ -95,3 +96,13 @@ def test_the_uptime_jobs_report(name):
 def test_no_check_outlives_a_restart_or_hangs(name):
     options = (MAYBELLE / f'jobs/{name}.groovy').read_text().split('options {', 1)[1].split('}', 1)[0]
     assert 'disableResume()' in options and re.search(r"timeout\(time: \d+, unit: 'MINUTES'\)", options)
+
+
+def test_a_reader_of_magenta_goes_before_jenkins_and_jenkins_before_a_branch_under_test():
+    containers = {}
+    for play in yaml.safe_load((MAYBELLE / 'ansible/maybelle.yml').read_text()):
+        for task in play.get('tasks', []):
+            made = task.get('docker_container') or task.get('community.docker.docker_container')
+            if made:
+                containers[made['name']] = made
+    assert containers['jenkins-branches']['cpu_shares'] < containers['jenkins']['cpu_shares'] < 1024  # Docker's own

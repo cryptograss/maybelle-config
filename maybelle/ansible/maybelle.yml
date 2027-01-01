@@ -455,6 +455,11 @@
         name: jenkins
         image: cryptograss-jenkins:latest
         restart_policy: unless-stopped
+        # When maybelle's CPUs are all busy, whoever is reading magenta goes first: its containers and its Postgres
+        # keep Docker's 1024, Jenkins has half that, the branches agent a quarter. Not a cap: with CPU to spare,
+        # everyone gets all they ask for. Several jobs here run back to back all day, and a Mood's messages took
+        # 0.6 to 3.2 s beside them, 1.2 to 7.3 with a branch being tested too (31 Dec 2026, #ops).
+        cpu_shares: 512
         # A file mounted by itself keeps the inode it was started with, and copy replaces by rename: a changed
         # gitconfig (a repository added to githouse) reaches Jenkins only by a restart.
         restart: "{{ jenkins_gitconfig is changed }}"
@@ -648,6 +653,7 @@
           - /mnt/persist/jenkins-branches/agent-secret:/run/agent-secret:ro
         memory: 4g
         cpus: 2
+        cpu_shares: 256  # behind magenta, and behind the builds that deploy: see the Jenkins container above
         pids_limit: 2048
         # An init as PID 1 (docker's tini), with the agent under it. The agent's java was PID 1 and reaps
         # nothing: every git or sh orphaned by a build stayed <defunct>, holding its slot, until all 2048 were
