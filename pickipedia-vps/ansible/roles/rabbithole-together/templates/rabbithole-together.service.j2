@@ -6,6 +6,11 @@ After=network.target
 # Python's standard library and nothing else: -I reads no PYTHON* settings and imports nothing from beside the
 # script, -B writes no bytecode. On this box's loopback only; Caddy hands it /together/.
 ExecStart=/usr/bin/python3 -I -B {{ together_dir }}/together.py {{ together_port }} 127.0.0.1
+{% if memory_lane_wiki_hook_secret is defined %}
+# Read by the relay at $CREDENTIALS_DIRECTORY/magenta-key, and by nobody else.
+LoadCredential=magenta-key:{{ together_dir }}/magenta-key
+{% endif %}
+Environment=MAGENTA={{ together_magenta }}
 Restart=always
 RestartSec=2
 
