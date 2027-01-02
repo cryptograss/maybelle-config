@@ -5,3 +5,4 @@ cryptograss/pickipedia-mcp
 cryptograss/arthel
 cryptograss/rabbithole
 cryptograss/magentoid
+magent-cryptograss/streetside
