@@ -6,27 +6,46 @@ venv=$(mktemp -d)   # its own: two runs at once mustn't rebuild one venv under e
 python3 -m venv "$venv"
 . "$venv/bin/activate"
 pip install -q --upgrade pip
-pip install -q pytest PyYAML jinja2 mwclient ansible
+pip install -q pytest PyYAML jinja2 mwclient ansible maxminddb
 echo '--- githouse'
 (cd shared/githouse && python -m pytest -q test_githouse.py)
 echo '--- maybelle scripts'
 python -m pytest -q maybelle/scripts/tests
 echo '--- hunter'
-python -m pytest -q hunter/test_container_startup.py hunter/scripts
+# hunter/ansible/roles: each role's tests sit beside it (the unpushed-work backup, the ssh router, the
+# previews, the Mood folders, the recovery log). Named as a directory, so the next role's are found too.
+python -m pytest -q hunter/test_container_startup.py hunter/scripts hunter/ansible/roles
 echo '--- the traffic rollup'
 python -m pytest -q shared/ansible/roles/goaccess/tests
+echo '--- which town a reader is in'
+python -m pytest -q shared/ansible/roles/ip-places/tests
 echo '--- render_diff, its own tests'
 python -m pytest -q scripts/tests
 echo '--- recovery gate'
 npx --yes jiti@2 hunter/ansible/roles/recovery/test_recovery_gate.mjs
+echo '--- delivery-kid front page'
+# delivery-kid.pickipedia.xyz/ goes to the deliveries inside Rabbithole, and every other path stays the
+# service's: asked of the playbook's own Caddyfile, run by the Caddy the playbook installs (fetched once).
+python -m pytest -q delivery-kid/ansible/test_front_page.py
+echo '--- the wiki box serves Rabbithole at its doors'
+# pickipedia.xyz/rabbithole/, /bacon and /delivery-kid are the app, and everything else is still the wiki's:
+# asked of the caddy role's own Caddyfile, run by the same Caddy.
+python -m pytest -q pickipedia-vps/ansible/roles/caddy/test_app_doors.py pickipedia-vps/ansible/roles/rabbithole-together/test_magenta_key.py
 echo '--- the playbooks parse'
 # ansible splits a task's words when it loads the playbook, before anything runs: the first deploy of the
 # branches agent died there on an apostrophe (9 Nov), and nothing above would have seen it. Without the
 # vault, which nothing here can open.
-for playbook in maybelle/ansible/maybelle.yml hunter/ansible/playbook.yml delivery-kid/ansible/playbook.yml; do
-    check=$(mktemp -p "$(dirname "$playbook")" .syntax-XXXXXX.yml)
+# Each from its own directory, as the deploy runs it: roles_path lives in that box's ansible.cfg and is
+# written relative to it (./roles:../../shared/ansible/roles), so from here the shared goaccess role isn't
+# found at all. The wiki box was the one this showed on, because a static `roles:` entry is resolved while
+# the playbook is parsed and an include_role is not -- and because from here it reported the missing role
+# rather than the thing being checked (magent, 23 Nov: I ran this from inside the directory, said it
+# parsed, and put it in a check that runs from the root).
+for playbook in maybelle/ansible/maybelle.yml hunter/ansible/playbook.yml delivery-kid/ansible/playbook.yml pickipedia-vps/ansible/playbook.yml; do
+    dir=$(dirname "$playbook")
+    check=$(mktemp -p "$dir" .syntax-XXXXXX.yml)
     grep -v 'vault\.yml' "$playbook" > "$check"
-    if ! out=$(ansible-playbook --syntax-check -i localhost, "$check" 2>&1); then
+    if ! out=$(cd "$dir" && ansible-playbook --syntax-check -i localhost, "$(basename "$check")" 2>&1); then
         rm -f "$check"; echo "$playbook doesn't parse:"; echo "$out" | tail -15; exit 1
     fi
     rm -f "$check"; echo "$playbook parses"
@@ -34,4 +53,4 @@ done
 echo '--- every task takes what it says'
 # --syntax-check never asks a module what it takes: mem_limit on docker_container parsed fine and failed the
 # deploy halfway (9 Nov).
-python scripts/check_task_options.py maybelle/ansible/maybelle.yml hunter/ansible/playbook.yml delivery-kid/ansible/playbook.yml
+python scripts/check_task_options.py maybelle/ansible/maybelle.yml hunter/ansible/playbook.yml delivery-kid/ansible/playbook.yml pickipedia-vps/ansible/playbook.yml

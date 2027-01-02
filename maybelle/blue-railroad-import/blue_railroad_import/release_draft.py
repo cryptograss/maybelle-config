@@ -136,7 +136,8 @@ class OtherDraft(ContentDraft):
 
 
 class VideoDraft(ContentDraft):
-    """Video upload with venue and performer metadata."""
+    """Video upload with venue and performer metadata, and, from magenta's drop-off, its night (a show's id in the
+    connectome, like arthel:show:0-15735471), who filmed it, and the address it came from."""
 
     name = 'video'
 
@@ -147,6 +148,9 @@ class VideoDraft(ContentDraft):
             release['venue'] = content['venue']
         if content.get('performers'):
             release['performers'] = content['performers']
+        for key in ('show', 'filmed_by', 'source_url'):
+            if content.get(key):
+                release[key] = content[key]
         return release
 
 
@@ -257,7 +261,7 @@ def cid_from_draft(data: dict) -> Optional[str]:
     return cid.strip() if isinstance(cid, str) and cid.strip() else None
 
 
-IPFS_GATEWAY = 'https://ipfs.delivery-kid.cryptograss.live/ipfs'
+IPFS_GATEWAY = 'https://ipfs.delivery-kid.pickipedia.xyz/ipfs'
 
 
 def fetch_ipfs_metadata(cid: str) -> Optional[dict]:

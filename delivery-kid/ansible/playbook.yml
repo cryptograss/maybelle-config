@@ -16,9 +16,16 @@
     - ../../secrets/vault.yml
 
   vars:
-    domain_name: "delivery-kid.cryptograss.live"
-    ipfs_gateway_domain: "ipfs.delivery-kid.cryptograss.live"
-    ipfs_admin_domain: "ipfs-admin.delivery-kid.cryptograss.live"
+    domain_name: "delivery-kid.pickipedia.xyz"
+    ipfs_gateway_domain: "ipfs.delivery-kid.pickipedia.xyz"
+    ipfs_admin_domain: "ipfs-admin.delivery-kid.pickipedia.xyz"
+    # The names before pickipedia.xyz (cryptograss.live lapsed 13 Dec 2026; Justin, #ops, 14 Dec). The
+    # service and the gateway still answer to them: wiki pages, torrents and pinned metadata hold them.
+    legacy_domain_name: "delivery-kid.cryptograss.live"
+    legacy_ipfs_gateway_domain: "ipfs.delivery-kid.cryptograss.live"
+    # Where delivery-kid's front page lives: the deliveries inside Rabbithole, on the wiki's own origin
+    # (rabbithole src/deliveries). This host's / goes there; see the Caddy site below.
+    rabbithole_home: "https://pickipedia.xyz/rabbithole/"
     caddy_version: "2.11.7"  # installed from its GitHub release where there is no Caddy yet
     # Pinning service authorized wallets - same as maybelle
     authorized_wallets_config: "{{ lookup('file', playbook_dir + '/../../maybelle/pinning-service/authorized-wallets.json') | from_json }}"
@@ -30,6 +37,10 @@
         src: "{{ playbook_dir }}/../../ascii-art/delivery-kid.txt"
         dest: /etc/motd
         mode: '0644'
+
+    - name: Kernel TLS off (CVE-2026-145930)
+      include_role:
+        name: "{{ playbook_dir }}/../../shared/ansible/roles/no-ktls"
 
     - name: SSH by key only
       include_role:
@@ -118,6 +129,14 @@
           - "--exclude=.pytest_cache"
         delete: yes
 
+    # delivery-kid's front end was plain files here, from 11 to 15 Dec 2026 (delivery-kid/frontend, copied
+    # to /var/www/delivery-kid). It lives inside Rabbithole now, and this host's / goes there (the Caddy
+    # site below), so the copy on the box goes too: nothing serves it.
+    - name: The old front end's files are gone from the box
+      file:
+        path: /var/www/delivery-kid
+        state: absent
+
     - name: Create Docker network for services
       docker_network:
         name: delivery-kid-net
@@ -153,6 +172,9 @@
                 - API_KEY={{ delivery_kid_api_key }}
                 # Signs upload tokens only (app/config.py upload_key): magenta's.
                 - UPLOAD_KEY={{ delivery_kid_upload_key | default('') }}
+                # Pays the gas for ticket stub claims (app/routes/ticket_stubs.py). Off until both are in the vault.
+                - TICKET_STUBS_ADDRESS={{ ticket_stubs_address | default('') }}
+                - TICKET_STUBS_PAYER_KEY={{ ticket_stubs_payer_key | default('') }}
                 - IPFS_API_URL=http://ipfs:5001
                 - IPFS_GATEWAY_URL=https://{{ ipfs_gateway_domain }}
                 - STAGING_DIR=/staging
@@ -440,7 +462,7 @@
       copy:
         dest: /etc/caddy/Caddyfile
         content: |
-          {{ domain_name }} {
+          {{ domain_name }}, {{ legacy_domain_name }} {
               # Static audit blob written by maybelle's host cron via scp.
               # Read by pickipedia's Special:DeliveryKidAudit on view.
               handle /audit-latest.json {
@@ -474,11 +496,37 @@
                   reverse_proxy /torrent* localhost:3001
                   reverse_proxy /staging/* localhost:3001
                   reverse_proxy /peaks/* localhost:3001
+                  reverse_proxy /download/* localhost:3001
+                  # How long each Rabbithole play took to be heard (app/routes/plays.py; Justin, #rabbithole, 18 Dec 2026).
+                  reverse_proxy /plays* localhost:3001
+                  # A fan's signed ticket stub claim, whose gas we pay (app/routes/ticket_stubs.py).
+                  reverse_proxy /ticket-stubs/* localhost:3001
+                  # The front page is Rabbithole's now (rabbithole src/deliveries; Justin, #rabbithole,
+                  # 15 Dec 2026: come in by delivery-kid and "end up in exactly the same state as if you
+                  # had played it through rabbithole/bacon"). The addresses this host gave out from 11 to
+                  # 15 Dec go where they meant: /?v=<cid> to that release's page (its &t= goes with it),
+                  # /?shelf=<key> to that shelf, anything else at / to the front of the deliveries.
+                  # Found, not Moved Permanently: a browser keeps a 301 for good.
+                  @release {
+                      path / /index.html
+                      query v=*
+                  }
+                  redir @release {{ rabbithole_home }}?{query} 302
+                  @shelf {
+                      path / /index.html
+                      query shelf=*
+                  }
+                  redir @shelf {{ rabbithole_home }}?feed={query.shelf} 302
+                  @front path / /index.html
+                  redir @front {{ rabbithole_home }}?feed 302
                   respond "delivery-kid pinning service" 200
               }
           }
 
-          {{ ipfs_gateway_domain }} {
+          {{ ipfs_gateway_domain }}, {{ legacy_ipfs_gateway_domain }} {
+              # Lets a page on another origin read how long a file took to come (its Resource Timing:
+              # connect, TLS, first byte), which Rabbithole's play reports carry (app/routes/plays.py).
+              header Timing-Allow-Origin "*"
               reverse_proxy localhost:8080
           }
 

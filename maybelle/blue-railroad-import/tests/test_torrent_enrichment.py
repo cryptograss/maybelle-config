@@ -158,7 +158,7 @@ class TestEnrichReleases:
         results = enrich_releases(
             wiki=wiki,
 
-            delivery_kid_url="https://delivery-kid.cryptograss.live",
+            delivery_kid_url="https://delivery-kid.pickipedia.xyz",
             delivery_kid_api_key="test-key",
         )
 
@@ -198,7 +198,7 @@ class TestEnrichReleases:
         enrich_releases(
             wiki=wiki,
 
-            delivery_kid_url="https://delivery-kid.cryptograss.live",
+            delivery_kid_url="https://delivery-kid.pickipedia.xyz",
             delivery_kid_api_key="test-key",
         )
 
@@ -215,7 +215,7 @@ class TestEnrichReleases:
         results = enrich_releases(
             wiki=wiki,
 
-            delivery_kid_url="https://delivery-kid.cryptograss.live",
+            delivery_kid_url="https://delivery-kid.pickipedia.xyz",
             delivery_kid_api_key="test-key",
         )
 
@@ -249,7 +249,7 @@ class TestEnrichReleases:
         results = enrich_releases(
             wiki=wiki,
 
-            delivery_kid_url="https://delivery-kid.cryptograss.live",
+            delivery_kid_url="https://delivery-kid.pickipedia.xyz",
             delivery_kid_api_key="test-key",
         )
 
@@ -277,7 +277,7 @@ class TestEnrichReleases:
         results = enrich_releases(
             wiki=wiki,
 
-            delivery_kid_url="https://delivery-kid.cryptograss.live",
+            delivery_kid_url="https://delivery-kid.pickipedia.xyz",
             delivery_kid_api_key="test-key",
         )
 

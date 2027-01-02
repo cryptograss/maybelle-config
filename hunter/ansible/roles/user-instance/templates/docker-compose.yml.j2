@@ -41,7 +41,7 @@ services:
       - {{ base_dir }}/moods:/moods
       # PickiPedia backups (synced from maybelle daily)
       - /opt/magenta/pickipedia-backups:/opt/magenta/pickipedia-backups:ro
-      # Mood poller: memory-lane as deployed, in hunter's clone of magenta main
+      # Mood poller: memory-lane as deployed, in hunter's clone of magenta's production
       # (build-image keeps it current), not a workspace checkout on any branch
       - {{ memory_lane_dir }}/poller:/opt/mood-poller:ro
       # githouse's mirror of our repositories, to clone and fetch from (roles/githouse-mirror);

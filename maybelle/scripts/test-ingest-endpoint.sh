@@ -4,7 +4,7 @@
 # Usage:
 #   ./maybelle/scripts/test-ingest-endpoint.sh
 
-ENDPOINT="https://memory-lane.maybelle.cryptograss.live/api/ingest/"
+ENDPOINT="https://memory-lane.maybelle.pickipedia.xyz/api/ingest/"
 
 echo "Testing ingest endpoint: $ENDPOINT"
 echo ""

@@ -62,6 +62,25 @@ jobs:
         # used to be excluded here went with the code they tested (#121).
         run: pytest -v
 
+  # delivery-kid's front page: the host's / goes to the deliveries inside Rabbithole, and every other path
+  # stays the pinning service's. Asked of the Caddyfile in delivery-kid/ansible/playbook.yml, run by the
+  # Caddy that playbook installs, which is why '**/ansible/**' above brings it round.
+  delivery-kid-front-page:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install test dependencies
+        run: pip install pytest PyYAML jinja2
+
+      - name: Run tests
+        run: python -m pytest -q delivery-kid/ansible/test_front_page.py
+
   # The storage audit decides what the wiki tells us to delete, so being
   # wrong there costs records rather than a red build. Its tests arrived
   # with #145 and nothing ran them: this workflow only watched
@@ -153,9 +172,7 @@ jobs:
 
       - name: Run tests
         run: >
-          pytest -v hunter/test_container_startup.py hunter/scripts
-          hunter/ansible/roles/housekeeping hunter/ansible/roles/ssh-router
-          hunter/ansible/roles/mood-previews hunter/ansible/roles/recovery/test_recovery_log_ship.py
+          pytest -v hunter/test_container_startup.py hunter/scripts hunter/ansible/roles
 
   # What a change to the deploy logic renders differently from production,
   # in the run's summary (scripts/render_diff.py): every template and every

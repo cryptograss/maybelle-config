@@ -8,7 +8,7 @@ hetzner_volume_id: "104062902"
 mount_point: "/mnt/persist"
 
 # Host
-host: "maybelle.cryptograss.live"
+host: "maybelle.pickipedia.xyz"
 user: "root"
 
 # Where maybelle-chapter-1.sh puts the vault password for the length of one deploy;

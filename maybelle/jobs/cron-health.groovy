@@ -17,15 +17,35 @@ pipelineJob('cron-health') {
 
                     options {
                         disableConcurrentBuilds()
+                        // A run caught by a Jenkins restart used to come back and hang, holding up every later one
+                        // (26 Dec 2026: no check ran for over ten minutes after a redeploy). It ends instead; and
+                        // no run, hung or waiting, goes on past this.
+                        disableResume()
+                        timeout(time: 15, unit: 'MINUTES')
                         buildDiscarder(logRotator(numToKeepStr: '50'))
                     }
 
                     stages {
+                        // Every other job here, asked of Jenkins: one that keeps failing, or has stopped, is an alarm
+                        // of its own (check-jenkins-jobs.py writes a file for each beside the stages').
+                        stage('jenkins jobs') {
+                            steps {
+                                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                                    sh """
+                                        mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/jenkins jobs"' EXIT
+                                        echo "=== jenkins jobs ==="
+                                        python3 /var/jenkins_home/bin/check-jenkins-jobs.py "\\$WORKSPACE/.alarm"
+                                        echo "OK"
+                                    """
+                                }
+                            }
+                        }
+
                         stage('arthel rsync (NFS deploy)') {
                             steps {
                                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                                     sh """
-                                        mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/arthel rsync (NFS deploy)"' EXIT
+                                        mkdir -p "\\$WORKSPACE/.alarm"; WHY=; trap 'echo "\\$? \\$WHY" > "\\$WORKSPACE/.alarm/arthel rsync (NFS deploy)"' EXIT
                                         DEPLOY_LOG="/var/log/nfs-deploy.log"
                                         STALE_MINUTES=10
 
@@ -47,7 +67,17 @@ pipelineJob('cron-health') {
                                         AGE=\\$(( (\\$(date +%s) - LAST_EPOCH) / 60 ))
 
                                         echo "Last successful: \\$LAST_TIME (\\$AGE min ago)"
+                                        # Two failed tries since the last that worked, two minutes apart, can't wait (exit 3:
+                                        # report-alarm.sh); one may be the network's.
+                                        FAILED=\\$(awk '/: Deploy successful\\$/ {n=0} /: Deploy FAILED\\$/ {n++} END {print n+0}' "\\$DEPLOY_LOG")
+                                        if [ "\\$FAILED" -ge 2 ]; then
+                                            WHY="\\$FAILED deploys in a row have failed"
+                                            echo "FAIL: \\$WHY"
+                                            tail -15 "\\$DEPLOY_LOG"
+                                            exit 3
+                                        fi
                                         if [ "\\$AGE" -gt "\\$STALE_MINUTES" ]; then
+                                            WHY="no deploy for \\$AGE minutes"
                                             echo "FAIL: stale (>\\$STALE_MINUTES min)"
                                             tail -15 "\\$DEPLOY_LOG"
                                             exit 1
@@ -62,7 +92,7 @@ pipelineJob('cron-health') {
                             steps {
                                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                                     sh """
-                                        mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/pickipedia rsync (VPS deploy)"' EXIT
+                                        mkdir -p "\\$WORKSPACE/.alarm"; WHY=; trap 'echo "\\$? \\$WHY" > "\\$WORKSPACE/.alarm/pickipedia rsync (VPS deploy)"' EXIT
                                         DEPLOY_LOG="/var/log/pickipedia-deploy.log"
                                         PAUSE_FILE="/var/jenkins_home/.pickipedia-deploy-paused"
                                         MARKER_FILE="/var/jenkins_home/pickipedia_stage/.deploy-ready"
@@ -103,7 +133,17 @@ pipelineJob('cron-health') {
                                         AGE=\\$(( (\\$(date +%s) - LAST_EPOCH) / 60 ))
 
                                         echo "Last successful: \\$LAST_TIME (\\$AGE min ago)"
+                                        # Two failed tries since the last that worked, two minutes apart, can't wait (exit 3:
+                                        # report-alarm.sh); one may be the network's.
+                                        FAILED=\\$(awk '/: PickiPedia deploy successful\\$/ {n=0} /: PickiPedia deploy FAILED\\$/ {n++} END {print n+0}' "\\$DEPLOY_LOG")
+                                        if [ "\\$FAILED" -ge 2 ]; then
+                                            WHY="\\$FAILED deploys in a row have failed"
+                                            echo "FAIL: \\$WHY"
+                                            tail -15 "\\$DEPLOY_LOG"
+                                            exit 3
+                                        fi
                                         if [ "\\$AGE" -gt "\\$STALE_MINUTES" ]; then
+                                            WHY="no deploy for \\$AGE minutes"
                                             echo "FAIL: stale (>\\$STALE_MINUTES min)"
                                             echo ""
                                             echo "--- Marker file ---"
@@ -119,6 +159,43 @@ pipelineJob('cron-health') {
                                             echo ""
                                             echo "--- Tail of log ---"
                                             tail -15 "\\$DEPLOY_LOG"
+                                            exit 1
+                                        fi
+                                        echo "OK"
+                                    """
+                                }
+                            }
+                        }
+
+                        // smoke.py against the live wiki, run by the wiki deploy (smoke-pickipedia.sh), its tally a SMOKE
+                        // line in the deploy log: red when the last run failed or couldn't run, or when no run has
+                        // happened for 3 hours while deploys aren't paused (Justin, #ramp, 11 Dec 2026, row 96).
+                        stage('pickipedia smoke') {
+                            steps {
+                                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                                    sh """
+                                        mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/pickipedia smoke"' EXIT
+                                        LOG="/var/log/pickipedia-deploy.log"
+                                        PAUSE_FILE="/var/jenkins_home/.pickipedia-deploy-paused"
+                                        STALE_HOURS=3
+
+                                        echo "=== pickipedia smoke ==="
+                                        LAST=\\$(grep ' SMOKE ' "\\$LOG" 2>/dev/null | tail -1 || true)
+                                        if [ -z "\\$LAST" ]; then
+                                            echo "FAIL: no SMOKE line in \\$LOG: the smoke test has never run after a deploy"
+                                            exit 1
+                                        fi
+                                        LAST_EPOCH=\\$(date -d "\\$(echo "\\$LAST" | cut -d' ' -f1)" +%s 2>/dev/null || echo 0)
+                                        AGE=\\$(( (\\$(date +%s) - LAST_EPOCH) / 3600 ))
+                                        STATE=\\$(echo "\\$LAST" | cut -d' ' -f3)
+                                        echo "Last run: \\$LAST (\\$AGE hours ago)"
+                                        if [ "\\$STATE" != "OK" ]; then
+                                            echo "FAIL: the last smoke run was \\$STATE"
+                                            grep -A20 -F "\\$LAST" "\\$LOG" | tail -n +2 | grep '^    ' | head -20
+                                            exit 1
+                                        fi
+                                        if [ "\\$AGE" -ge "\\$STALE_HOURS" ] && [ ! -f "\\$PAUSE_FILE" ]; then
+                                            echo "FAIL: no smoke run for \\$AGE hours"
                                             exit 1
                                         fi
                                         echo "OK"
@@ -178,38 +255,102 @@ pipelineJob('cron-health') {
                             }
                         }
 
-                        // Free space where the backups, postgres, ipfs and glitchtip all live.
-                        // 2 Nov 2026 it reached 100% with no warning and took memory search down.
+                        // maybelle's two disks, as check-maybelle-disk.sh reads them on the host (maybelle.yml); it decides
+                        // RED and OK. The root disk: Jenkins, Docker's images and containers.
                         stage('maybelle disk') {
                             steps {
                                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                                     sh """
-                                        mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/maybelle disk"' EXIT
-                                        ALARM=90
+                                        mkdir -p "\\$WORKSPACE/.alarm"; WHY=; trap 'echo "\\$? \\$WHY" > "\\$WORKSPACE/.alarm/maybelle disk"' EXIT
+                                        LOG="/var/log/maybelle-disk.log"
+                                        DISK="/"
+                                        STALE_MINUTES=20
+
                                         echo "=== maybelle disk ==="
-                                        PCT=\\$(df -P /mnt/persist | awk 'NR==2 {gsub("%",""); print \\$5}')
-                                        df -h /mnt/persist | tail -1
-                                        if [ "\\$PCT" -ge "\\$ALARM" ]; then
-                                            echo "FAIL: /mnt/persist at \\${PCT}% (alarm at \\${ALARM}%)"
-                                            du -xhd1 /mnt/persist 2>/dev/null | sort -rh | head -6
+                                        LAST=\\$(grep -F " disk=\\$DISK " "\\$LOG" 2>/dev/null | tail -1 || true)
+                                        if [ -z "\\$LAST" ]; then
+                                            echo "FAIL: nothing about \\$DISK in \\$LOG: check-maybelle-disk.sh has never run"
                                             exit 1
                                         fi
-                                        echo "OK"
+                                        LAST_EPOCH=\\$(date -d "\\$(echo "\\$LAST" | cut -d' ' -f1)" +%s 2>/dev/null || echo 0)
+                                        AGE=\\$(( (\\$(date +%s) - LAST_EPOCH) / 60 ))
+                                        echo "Last check: \\$LAST (\\$AGE min ago)"
+                                        if [ "\\$AGE" -gt "\\$STALE_MINUTES" ]; then
+                                            echo "FAIL: check-maybelle-disk.sh hasn't run for \\$AGE min"
+                                            exit 1
+                                        fi
+                                        case "\\$LAST" in
+                                            *" OK disk="*) echo "OK" ;;
+                                            *)
+                                                WHAT=\\$(grep ' WHAT ' "\\$LOG" | tail -1 | cut -d' ' -f1)
+                                                [ -z "\\$WHAT" ] || [ "\\$DISK" != / ] || grep -F "\\$WHAT WHAT " "\\$LOG" | cut -d' ' -f3-
+                                                echo "FAIL: \\$LAST"
+                                                PCT=\\$(for w in \\$LAST; do case "\\$w" in pct=*) echo "\\${w#pct=}" ;; esac; done)
+                                                AVAIL=\\$(for w in \\$LAST; do case "\\$w" in avail=*) echo "\\${w#avail=}" ;; esac; done)
+                                                [ -z "\\$PCT" ] || WHY="\\${PCT}% full, \\$AVAIL free"
+                                                # Nearly full can't wait (exit 3: report-alarm.sh).
+                                                [ "\\${PCT:-0}" -lt 96 ] || exit 3
+                                                exit 1 ;;
+                                        esac
                                     """
                                 }
                             }
                         }
 
-                        // hunter's root filesystem (150GB): above 85% (~22GB free), an uncached 10.7GB magenta
-                        // image build + BuildKit cache risks hitting ENOSPC mid-deploy (17 Nov).
+                        // The volume: the backups, postgres, githouse and glitchtip. 2 Nov 2026 it reached 100% with no
+                        // warning and took memory search down.
+                        stage('maybelle volume') {
+                            steps {
+                                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                                    sh """
+                                        mkdir -p "\\$WORKSPACE/.alarm"; WHY=; trap 'echo "\\$? \\$WHY" > "\\$WORKSPACE/.alarm/maybelle volume"' EXIT
+                                        LOG="/var/log/maybelle-disk.log"
+                                        DISK="/mnt/persist"
+                                        STALE_MINUTES=20
+
+                                        echo "=== maybelle volume ==="
+                                        LAST=\\$(grep -F " disk=\\$DISK " "\\$LOG" 2>/dev/null | tail -1 || true)
+                                        if [ -z "\\$LAST" ]; then
+                                            echo "FAIL: nothing about \\$DISK in \\$LOG: check-maybelle-disk.sh has never run"
+                                            exit 1
+                                        fi
+                                        LAST_EPOCH=\\$(date -d "\\$(echo "\\$LAST" | cut -d' ' -f1)" +%s 2>/dev/null || echo 0)
+                                        AGE=\\$(( (\\$(date +%s) - LAST_EPOCH) / 60 ))
+                                        echo "Last check: \\$LAST (\\$AGE min ago)"
+                                        if [ "\\$AGE" -gt "\\$STALE_MINUTES" ]; then
+                                            echo "FAIL: check-maybelle-disk.sh hasn't run for \\$AGE min"
+                                            exit 1
+                                        fi
+                                        case "\\$LAST" in
+                                            *" OK disk="*) echo "OK" ;;
+                                            *)
+                                                WHAT=\\$(grep ' WHAT ' "\\$LOG" | tail -1 | cut -d' ' -f1)
+                                                [ -z "\\$WHAT" ] || [ "\\$DISK" != / ] || grep -F "\\$WHAT WHAT " "\\$LOG" | cut -d' ' -f3-
+                                                echo "FAIL: \\$LAST"
+                                                PCT=\\$(for w in \\$LAST; do case "\\$w" in pct=*) echo "\\${w#pct=}" ;; esac; done)
+                                                AVAIL=\\$(for w in \\$LAST; do case "\\$w" in avail=*) echo "\\${w#avail=}" ;; esac; done)
+                                                [ -z "\\$PCT" ] || WHY="\\${PCT}% full, \\$AVAIL free"
+                                                # Nearly full can't wait (exit 3: report-alarm.sh).
+                                                [ "\\${PCT:-0}" -lt 96 ] || exit 3
+                                                exit 1 ;;
+                                        esac
+                                    """
+                                }
+                            }
+                        }
+
+                        // hunter's root filesystem, by what is free: a magenta rebuild needs about 11GB for a while
+                        // (17 Nov: one hit ENOSPC mid-deploy), so red under 15. It was red from 85%, about 22GB free, which
+                        // every ordinary rebuild crossed (Justin, #ops, 26 Dec 2026). Under 5 can't wait (exit 3).
                         stage('hunter disk') {
                             steps {
                                 catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
                                     sh """
-                                        mkdir -p "\\$WORKSPACE/.alarm"; trap 'echo \\$? > "\\$WORKSPACE/.alarm/hunter disk"' EXIT
+                                        mkdir -p "\\$WORKSPACE/.alarm"; WHY=; trap 'echo "\\$? \\$WHY" > "\\$WORKSPACE/.alarm/hunter disk"' EXIT
                                         LOG="/var/log/hunter-disk.log"
                                         STALE_MINUTES=15
-                                        ALARM=85
+                                        RED_GB=15
+                                        URGENT_GB=5
 
                                         echo "=== hunter disk ==="
                                         LAST=\\$(tail -1 "\\$LOG" 2>/dev/null || true)
@@ -229,14 +370,23 @@ pipelineJob('cron-health') {
                                                 echo "FAIL: hunter unreachable from maybelle"
                                                 exit 1 ;;
                                         esac
-                                        PCT=\\$(for w in \\$LAST; do case "\\$w" in pct=*) echo "\\${w#pct=}" ;; esac; done)
-                                        case "\\$PCT" in
+                                        AVAIL=\\$(for w in \\$LAST; do case "\\$w" in avail=*) echo "\\${w#avail=}" ;; esac; done)
+                                        # df -h's own words: 20G, 9.5G, 512M, 0, 1.2T. In whole GB, rounded down.
+                                        N=\\${AVAIL%[KMGTB]}; N=\\${N%%.*}
+                                        case "\\$N" in
                                             ''|*[!0-9]*)
                                                 echo "FAIL: malformed hunter disk line: \\$LAST"
                                                 exit 1 ;;
                                         esac
-                                        if [ "\\$PCT" -ge "\\$ALARM" ]; then
-                                            echo "FAIL: hunter / at \\${PCT}% (alarm at \\${ALARM}%)"
+                                        case "\\$AVAIL" in
+                                            *G) FREE=\\$N ;;
+                                            *T) FREE=\\$((N * 1024)) ;;
+                                            *) FREE=0 ;;
+                                        esac
+                                        if [ "\\$FREE" -lt "\\$RED_GB" ]; then
+                                            WHY="\\$AVAIL free on hunter"
+                                            echo "FAIL: \\$WHY (red under \\${RED_GB}G; a rebuild needs about 11)"
+                                            [ "\\$FREE" -ge "\\$URGENT_GB" ] || exit 3
                                             exit 1
                                         fi
                                         echo "OK"
@@ -407,6 +557,8 @@ pipelineJob('cron-health') {
                                             echo "FAIL: no run for \\$AGE hours"
                                             exit 1
                                         fi
+                                        RESTORED=\\$(grep ' restore test OK' "\\$LOG" 2>/dev/null | tail -1 || true)
+                                        echo "Last restore test: \\${RESTORED:-none yet}"
                                         if [ "\\$STATE" != "OK" ] && [ "\\$STATE" != "PENDING" ]; then
                                             echo "FAIL: the last run was \\$STATE"
                                             grep ' problem: ' "\\$LOG" | tail -8
@@ -557,7 +709,7 @@ pipelineJob('cron-health') {
 
                     post {
                         always {
-                            // A stage that turned red, or green again, is said in #ops (report-alarm.sh).
+                            // A stage that turned red, or green again, is told to magenta (report-alarm.sh).
                             sh 'bash /var/jenkins_home/bin/report-alarm.sh cron-health "$WORKSPACE/.alarm"; rm -rf "$WORKSPACE/.alarm"'
                             script {
                                 if (currentBuild.result == 'FAILURE') {

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Each Mood's previews, by its name: <slug>0-9.hunter.cryptograss.live (Cryptograss:Moods as Directories, step 4).
+"""Each Mood's previews, by its name: <slug>0-9.hunter.pickipedia.xyz (Cryptograss:Moods as Directories, step 4).
 
 Every Mood with a directory under /opt/magenta/moods gets ten preview ports in workbench, the people's
 box, kept in that directory's .previews file the first time it's seen: a block of ten from 15000 on,
@@ -10,7 +10,7 @@ Run each minute as root. It writes, and reloads Caddy only when they change:
     /etc/caddy/moods.caddy      a site for each hostname, to workbench's address on magenta-net
     /etc/caddy/moods-ask/<host> one empty file for each: what Caddy's on-demand TLS may get a cert for,
                                 so a certificate is asked for only when a hostname is first visited
-                                (Let's Encrypt allows 50 new ones a week for cryptograss.live)
+                                (Let's Encrypt allows 50 new ones a week for pickipedia.xyz)
 A Mood whose name is also a container's under /opt/magenta (its old hostnames, <name>0-9, are in the
 main Caddyfile) is left out until that container is retired: two sites with one address fail Caddy.
 
@@ -24,7 +24,7 @@ the Mood's own port where it says {port}, so the .previews block stays the one p
 Declared in the inventory and so merged by a person; nothing inside a Mood's directory can ask for a
 container. While such a container has no address, its hostname is left pointing at workbench.
 
-    mood-previews.py [--base-dir /opt/magenta] [--caddy-dir /etc/caddy] [--domain hunter.cryptograss.live]
+    mood-previews.py [--base-dir /opt/magenta] [--caddy-dir /etc/caddy] [--domain hunter.pickipedia.xyz]
                      [--servers /etc/magenta/mood-servers.json]
 """
 
@@ -271,7 +271,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--base-dir', default='/opt/magenta')
     parser.add_argument('--caddy-dir', default='/etc/caddy')
-    parser.add_argument('--domain', default='hunter.cryptograss.live')
+    parser.add_argument('--domain', default='hunter.pickipedia.xyz')
     parser.add_argument('--servers', default=SERVERS, help="the Mood servers hunter's inventory declares")
     args = parser.parse_args(argv)
     blocks = run(Path(args.base_dir), Path(args.caddy_dir), args.domain, reload=reload_caddy,

@@ -1,0 +1,79 @@
+---
+# Which town a reader is in: what the Main Page picks a scene by, and what the traffic rollup counts visits by
+# (Justin, #interfaces, 29 Dec 2026: "how are we doing geolocation?" and "can we keep stats somewhere about where
+# people are and thus figure out what scenes are most needed?"). files/ip_places.py says how, and what isn't kept.
+#
+# After the caddy role, whose user fetches the databases, and before goaccess, whose rollup reads them.
+
+- name: The reader of the databases
+  ansible.builtin.apt:
+    name: python3-maxminddb
+    state: present
+
+- name: Its folder
+  ansible.builtin.file:
+    path: "{{ ip_places_code | dirname }}"
+    state: directory
+    owner: root
+    group: root
+    mode: '0755'
+
+- name: The databases' folder
+  ansible.builtin.file:
+    path: "{{ ip_places_home }}"
+    state: directory
+    owner: "{{ ip_places_user }}"
+    group: "{{ ip_places_user }}"
+    mode: '0755'
+
+- name: The code
+  ansible.builtin.copy:
+    src: ip_places.py
+    dest: "{{ ip_places_code }}"
+    owner: root
+    group: root
+    mode: '0644'
+  register: ip_places_file
+
+- name: The units
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: '0644'
+  loop: [ip-places-fetch.service, ip-places-fetch.timer, where.service]
+  register: ip_places_units
+
+- name: The databases are looked for every day
+  ansible.builtin.systemd:
+    name: ip-places-fetch.timer
+    daemon_reload: "{{ ip_places_units.changed }}"
+    state: "{{ 'restarted' if ip_places_units.changed else 'started' }}"
+    enabled: yes
+
+# Once now. DB-IP being down is no reason to stop the wiki's deploy: without the databases /where says it can't
+# tell, the Main Page guesses from the clock, no towns are counted, and the timer asks again tomorrow.
+- name: The databases, now
+  ansible.builtin.command: systemctl start ip-places-fetch.service
+  register: ip_places_fetched
+  changed_when: false
+  failed_when: false
+
+- name: Said, when they didn't come
+  ansible.builtin.debug:
+    msg: "No databases from DB-IP this time: journalctl -u ip-places-fetch says why. Tried again daily."
+  when: ip_places_fetched.rc != 0
+
+- name: /where, running
+  ansible.builtin.systemd:
+    name: where
+    state: "{{ 'restarted' if (ip_places_file.changed or ip_places_units.changed) else 'started' }}"
+    enabled: yes
+
+- name: /where answers
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ where_port }}/where"
+    return_content: true
+  register: where_answer
+  until: where_answer.status == 200
+  retries: 10
+  delay: 1

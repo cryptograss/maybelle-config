@@ -131,7 +131,7 @@
       #!/bin/bash
       set -euo pipefail
       rsync -a --delete --include='*/' --include='*.pub' --exclude='*' \
-        root@hunter.cryptograss.live:/opt/magenta/githouse/keys/ {{ githouse_dir }}/etc/keys/
+        root@hunter.pickipedia.xyz:/opt/magenta/githouse/keys/ {{ githouse_dir }}/etc/keys/
 
 - name: Pull the relayed keys every minute
   ansible.builtin.cron:

@@ -7,7 +7,7 @@
 # The Jenkins reporter password is read from /root/.jenkins_reporter_password
 #
 # Usage from laptop:
-#   echo "$ANSIBLE_VAULT_PASSWORD" | ssh root@maybelle.cryptograss.live /mnt/persist/maybelle-config/maybelle/scripts/deploy-hunter.sh [username] [--fresh-host]
+#   echo "$ANSIBLE_VAULT_PASSWORD" | ssh root@maybelle.pickipedia.xyz /mnt/persist/maybelle-config/maybelle/scripts/deploy-hunter.sh [username] [--fresh-host]
 #
 
 set -o pipefail
@@ -19,7 +19,7 @@ JENKINS_REPORTER_FILE="/root/.jenkins_reporter_password"
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
 LOG_FILE="/mnt/persist/logs/hunter-deploy-${TIMESTAMP}.log"
 VAULT_FILE="/tmp/vault_pass_$$"
-HUNTER_HOST="hunter.cryptograss.live"
+HUNTER_HOST="hunter.pickipedia.xyz"
 
 # Parse arguments: an optional username, then any of the flags in any order.
 REPLAY=false

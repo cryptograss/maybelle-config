@@ -8,7 +8,7 @@
 
 set -euo pipefail
 
-DK_HOST="root@delivery-kid.cryptograss.live"
+DK_HOST="root@delivery-kid.pickipedia.xyz"
 
 echo "=== Orphan Cleanup ==="
 echo ""

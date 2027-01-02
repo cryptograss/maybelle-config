@@ -12,7 +12,7 @@ class Settings(BaseSettings):
 
     # IPFS
     ipfs_api_url: str = "http://ipfs:5001"
-    ipfs_gateway_url: str = "https://ipfs.delivery-kid.cryptograss.live"
+    ipfs_gateway_url: str = "https://ipfs.delivery-kid.pickipedia.xyz"
     # The kubo gateway inside the compose network, for reading local content
     # without a round trip through Caddy (waveform peaks).
     ipfs_local_gateway_url: str = "http://ipfs:8080"
@@ -54,6 +54,12 @@ class Settings(BaseSettings):
     # draft_ttl_hours removed — drafts persist until explicitly finalized or deleted
     max_staging_size_gb: int = 10  # Maximum total size of staging directory
 
+    # Paying the gas for ticket stub claims (routes/ticket_stubs.py). Off while either of the first two is empty.
+    ticket_stubs_address: str = ""
+    ticket_stubs_payer_key: str = ""  # a small wallet with a few dollars in it, and no power over the contract
+    ticket_stubs_max_gwei: float = 5  # at 5 gwei and $1,500 an ether, a claim is about 75 cents
+    ethereum_rpc_url: str = "https://ethereum-rpc.publicnode.com"
+
     # CORS
     cors_origins: list[str] = [
         "https://cryptograss.live",
@@ -62,9 +68,10 @@ class Settings(BaseSettings):
         # magenta: videos sent into a Mood upload from the browser straight
         # here, with a token magenta's server minted (memory-lane
         # services/delivery_kid.py).
+        "https://magenta.pickipedia.xyz",
         "https://magenta.cryptograss.live",
     ]
-    cors_origin_regex: str = r"https://[\w.-]+\.hunter\.cryptograss\.live"
+    cors_origin_regex: str = r"https://[\w.-]+\.hunter\.(pickipedia\.xyz|cryptograss\.live)"
 
     class Config:
         env_file = ".env"

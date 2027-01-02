@@ -87,7 +87,7 @@ def main():
     print("\nConnecting to maybelle...")
     print()
 
-    maybelle = 'root@maybelle.cryptograss.live'
+    maybelle = 'root@maybelle.pickipedia.xyz'
     deploy_script = '/mnt/persist/maybelle-config/maybelle/scripts/deploy-pickipedia.sh'
 
     # Pass --fresh-host flag to the remote script

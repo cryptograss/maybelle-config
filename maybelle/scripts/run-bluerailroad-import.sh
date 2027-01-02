@@ -3,7 +3,7 @@
 # Run Blue Railroad import manually on maybelle
 #
 # Usage from laptop:
-#   ssh root@maybelle.cryptograss.live /mnt/persist/maybelle-config/maybelle/scripts/run-bluerailroad-import.sh
+#   ssh root@maybelle.pickipedia.xyz /mnt/persist/maybelle-config/maybelle/scripts/run-bluerailroad-import.sh
 #
 
 set -euo pipefail

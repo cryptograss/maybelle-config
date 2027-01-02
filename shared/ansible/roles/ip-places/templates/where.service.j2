@@ -1,0 +1,29 @@
+[Unit]
+Description=/where: the town of whoever asks, for the Main Page's nearest scene
+After=network.target
+
+[Service]
+Environment=IP_PLACES_HOME={{ ip_places_home }}
+ExecStart=/usr/bin/python3 -B {{ ip_places_code }} serve {{ where_port }}
+Restart=always
+RestartSec=2
+# It answers anyone, on the wiki's box, so it gets nothing it doesn't use, as the rabbithole relay does.
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+SystemCallArchitectures=native
+TasksMax=128
+MemoryMax=384M
+
+[Install]
+WantedBy=multi-user.target

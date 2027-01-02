@@ -40,8 +40,8 @@ from typing import Optional
 import yaml
 
 
-DK_HOST = "root@delivery-kid.cryptograss.live"
-MAYBELLE_HOST = "root@maybelle.cryptograss.live"
+DK_HOST = "root@delivery-kid.pickipedia.xyz"
+MAYBELLE_HOST = "root@maybelle.pickipedia.xyz"
 WIKI_API = "https://pickipedia.xyz/api.php"
 
 # Every kubo node has this empty directory pinned, so it always appears in pin listings.

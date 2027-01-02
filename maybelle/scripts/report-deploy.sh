@@ -18,7 +18,7 @@ STATE="$2"
 BY="${3:-}"
 NOTE="${4:-}"
 KEY_FILE="${MEMORY_LANE_DEPLOY_KEY_FILE:-/root/.memory_lane_deploy_key}"
-URL="${MEMORY_LANE_URL:-https://memory-lane.maybelle.cryptograss.live}/api/deploys/"
+URL="${MEMORY_LANE_URL:-https://memory-lane.maybelle.pickipedia.xyz}/api/deploys/"
 TRIES="${REPORT_TRIES:-1}"
 
 if [ ! -r "$KEY_FILE" ]; then

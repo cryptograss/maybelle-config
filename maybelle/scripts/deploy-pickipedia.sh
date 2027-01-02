@@ -7,7 +7,7 @@
 # The Jenkins reporter password is read from /root/.jenkins_reporter_password
 #
 # Usage from laptop:
-#   echo "$ANSIBLE_VAULT_PASSWORD" | ssh root@maybelle.cryptograss.live /mnt/persist/maybelle-config/maybelle/scripts/deploy-pickipedia.sh [--fresh-host]
+#   echo "$ANSIBLE_VAULT_PASSWORD" | ssh root@maybelle.pickipedia.xyz /mnt/persist/maybelle-config/maybelle/scripts/deploy-pickipedia.sh [--fresh-host]
 #
 
 set -o pipefail

@@ -27,7 +27,7 @@ from pathlib import Path
 import yaml
 
 
-DELIVERY_KID_URL = "https://delivery-kid.cryptograss.live"
+DELIVERY_KID_URL = "https://delivery-kid.pickipedia.xyz"
 VAULT_PATH = Path(__file__).resolve().parents[2] / "secrets" / "vault.yml"
 
 

@@ -97,7 +97,7 @@ def probe_ipfs_cid(cid: str, gateway_url: str) -> Optional[dict]:
 
 def enrich_release_metadata(
     wiki: WikiClientProtocol,
-    gateway_url: str = "https://ipfs.delivery-kid.cryptograss.live",
+    gateway_url: str = "https://ipfs.delivery-kid.pickipedia.xyz",
 ) -> list[SaveResult]:
     """Enrich Release pages with file_size and file_type from IPFS.
 

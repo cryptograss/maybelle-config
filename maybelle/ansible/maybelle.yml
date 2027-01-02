@@ -11,7 +11,10 @@
     docker_users:
       - jenkins
     node_version: "23.6.1"
-    domain_name: "maybelle.cryptograss.live"
+    domain_name: "maybelle.pickipedia.xyz"
+    # The name maybelle had until cryptograss.live lapsed (13 Dec 2026). Its sites still answer to it, so
+    # links in the record and on the wiki keep working if the domain comes back (Justin, #ops, 14 Dec 2026).
+    legacy_domain_name: "maybelle.cryptograss.live"
     github_repo_url: "https://github.com/cryptograss/justinholmes.com" # TODO: make this dynamic?  Certainly it will change with the repo rename.
     jenkins_home: "/var/jenkins_home"
     caddy_config_type: "maybelle"  # Use maybelle-specific Caddyfile template
@@ -23,12 +26,12 @@
     # Storage Box, reached through delivery-kid, which mounts it (Justin, #backups, 13 Nov 2026): off
     # maybelle, not off Hetzner. A store outside Hetzner is a new offsite_repo, an empty offsite_box,
     # and that store's keys from the vault in /etc/offsite-backup.env.
-    offsite_box: "root@delivery-kid.cryptograss.live:/mnt/storage-box"
-    offsite_repo: "sftp:root@delivery-kid.cryptograss.live:/mnt/storage-box/offsite/restic"
+    offsite_box: "root@delivery-kid.pickipedia.xyz:/mnt/storage-box"
+    offsite_repo: "sftp:root@delivery-kid.pickipedia.xyz:/mnt/storage-box/offsite/restic"
     githouse_bind: "10.0.0.2"
     githouse_port: 2222
     # On maybelle's public address too, so people push from their own machines without a jump host (Justin,
-    # #ramp, 11 Nov): ssh://git@maybelle.cryptograss.live:2222/<repo>.git. The role says what that exposes.
+    # #ramp, 11 Nov): ssh://git@maybelle.pickipedia.xyz:2222/<repo>.git. The role says what that exposes.
     githouse_public: true
     githouse_repos: "{{ lookup('file', playbook_dir + '/../../shared/githouse/repos.txt').splitlines() | select('match', '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') | list }}"
     # Who may push, and as whom: each hunter container (hunter/ansible/inventory.yml
@@ -70,6 +73,18 @@
     # Note: maybelle-config repo is managed by the chapter scripts on the persistent volume
     # No need to clone it here - we're already running from it
 
+    # The names maybelle reaches its neighbours by, pinned to their addresses. cryptograss.live
+    # lapsed on 13 Dec 2026 and went to a registrar's parking page; deploys, backups and the
+    # hunter disk check SSH by these names. They're under pickipedia.xyz now (Justin, #ops,
+    # 14 Dec 2026); the old ones stay pinned for whatever still uses them.
+    - name: Pin hunter and delivery-kid in /etc/hosts
+      ansible.builtin.blockinfile:
+        path: /etc/hosts
+        marker: "# {mark} maybelle-config: neighbours by address"
+        block: |
+          10.0.0.3 hunter.pickipedia.xyz hunter.cryptograss.live
+          46.62.220.103 delivery-kid.pickipedia.xyz delivery-kid.cryptograss.live
+
     # Grow the filesystem to fill the Hetzner volume. Resizing the volume in Hetzner's
     # console grows the block device only; this makes the extra space usable, online, at
     # the next deploy, so nobody runs resize2fs by hand. A no-op when it already fills it.
@@ -83,6 +98,10 @@
       register: persist_grow
       changed_when: "'Nothing to do' not in persist_grow.stderr"
       when: persist_fs.stdout.split() | length == 2 and persist_fs.stdout.split()[1] in ['ext4', 'ext3']
+
+    - name: Kernel TLS off (CVE-2026-145930)
+      include_role:
+        name: no-ktls
 
     - name: SSH by key only
       include_role:
@@ -180,6 +199,17 @@
         mode: '0644'
         owner: 1000
         group: 1000
+
+    # Every deploy rebuilds images, and the ones they replace stay on the root disk, untagged, until something
+    # removes them: nothing here did. maybelle-disk-reclaim's prune hasn't run since Jenkins lost the Docker
+    # socket. Root read 108G at 02:50Z and 119G at 07:15Z on 19 Dec 2026, with one deploy between (connectome-archive
+    # #2 and #3), and 131G, 91%, on the 23rd. Before the builds, so a nearly full disk has room for them; again at the end,
+    # for the images this deploy replaces. `prune -f` takes only untagged images that no container uses.
+    - name: Remove images earlier deploys left behind
+      command: docker image prune -f
+      register: images_pruned_before
+      changed_when: "'Total reclaimed space: 0B' not in images_pruned_before.stdout"
+      failed_when: false
 
     - name: Build Jenkins Docker image
       docker_image:
@@ -280,6 +310,14 @@
         owner: 1000
         group: 1000
 
+    - name: Copy the check on Jenkins' own jobs (cron-health's "jenkins jobs" stage)
+      copy:
+        src: "{{ playbook_dir }}/../scripts/check-jenkins-jobs.py"
+        dest: "{{ jenkins_home }}/bin/check-jenkins-jobs.py"
+        mode: '0755'
+        owner: 1000
+        group: 1000
+
     - name: Copy Jenkins job definitions
       copy:
         src: "{{ playbook_dir }}/../jobs/"
@@ -365,6 +403,7 @@
         - /var/log/vault-password-sweep.log
         - /var/log/offsite-backup.log
         - /var/log/hunter-disk.log
+        - /var/log/maybelle-disk.log
 
     - name: Remove log paths if they are directories
       file:
@@ -386,6 +425,7 @@
         - /var/log/vault-password-sweep.log
         - /var/log/offsite-backup.log
         - /var/log/hunter-disk.log
+        - /var/log/maybelle-disk.log
 
     # Jenkins' git trusts githouse's repositories: a system config file, mounted read-only at /etc/gitconfig
     # (the image has none). githouse's git user owns /srv/git, and git won't read another user's repository
@@ -415,6 +455,11 @@
         name: jenkins
         image: cryptograss-jenkins:latest
         restart_policy: unless-stopped
+        # When maybelle's CPUs are all busy, whoever is reading magenta goes first: its containers and its Postgres
+        # keep Docker's 1024, Jenkins has half that, the branches agent a quarter. Not a cap: with CPU to spare,
+        # everyone gets all they ask for. Several jobs here run back to back all day, and a Mood's messages took
+        # 0.6 to 3.2 s beside them, 1.2 to 7.3 with a branch being tested too (31 Dec 2026, #ops).
+        cpu_shares: 512
         # A file mounted by itself keeps the inode it was started with, and copy replaces by rename: a changed
         # gitconfig (a repository added to githouse) reaches Jenkins only by a restart.
         restart: "{{ jenkins_gitconfig is changed }}"
@@ -431,6 +476,7 @@
           - "/var/log/vault-password-sweep.log:/var/log/vault-password-sweep.log:ro"
           - "/var/log/offsite-backup.log:/var/log/offsite-backup.log:ro"
           - "/var/log/hunter-disk.log:/var/log/hunter-disk.log:ro"
+          - "/var/log/maybelle-disk.log:/var/log/maybelle-disk.log:ro"
           # githouse's repositories, read-only: the trusted jobs (pickipedia, arthel) build from them, not from
           # GitHub (the flip, Cryptograss:Moods/ramp/Plan, section 6). memory-lane mounts them the same way.
           - "{{ githouse_dir }}/git:/srv/git:ro"
@@ -439,6 +485,9 @@
         etc_hosts:
           # Use Hetzner private network for faster/reliable inter-VPS communication
           pickipedia.xyz: "10.0.0.4"
+          # cryptograss.live lapsed (13 Dec 2026): hunter by its private address, by both names.
+          hunter.pickipedia.xyz: "10.0.0.3"
+          hunter.cryptograss.live: "10.0.0.3"
         env_file: "{{ jenkins_home }}/.env"
         env:
           # The image's JAVA_OPTS, and local checkouts allowed: the git plugin refuses file:// since SECURITY-2478,
@@ -451,11 +500,18 @@
           GITHUB_REPO_URL: "{{ github_repo_url }}"
           BLUERAILROAD_BOT_USERNAME: "{{ BLUERAILROAD_BOT_USERNAME }}"
           BLUERAILROAD_BOT_PASSWORD: "{{ BLUERAILROAD_BOT_PASSWORD }}"
-          # The connectome walk's own login for PickiPedia (pickipedia tools/connectome_walk.py, run by
-          # pickipedia-build): a bot password with "Edit existing pages" and "High-volume (bot) access". With it
-          # the walk does one thing to the wiki: where a site has several artists of a picker's name, it puts a
-          # {{Which picker|status=proposed}} box at the top of that picker's page. Not in the vault: both are
-          # empty, the walk edits nothing, and its question waits in walked.json (Justin, #connectome, 20 Nov 2026).
+          # The connectome walk's login for PickiPedia: ConnectomeWalk-bot, made 6 Dec 2026, in the bot and release
+          # groups. Its bot password creates pages as well as edits them. It is set, and three Dumbs Jenkins runs
+          # write with it:
+          # - the walk (pickipedia tools/connectome_walk.py, in pickipedia-build): a {{Which picker|status=proposed}}
+          #   box where a site has several artists of a picker's name, and what it found, on the Talk: page of what
+          #   it walked (48 such pages by 19 Dec 2026);
+          # - the archiver (tools/bandcamp_archive.py, the connectome-archive job): a record's ReleaseDraft:, and on
+          #   each of its songs' pages the Release it is;
+          # - the Scene Dumb (tools/scene_dumb.py, pickipedia-build's Scenes stage): Module:Scene/<Scene>.json,
+          #   until it has a login of its own (SCENE_DUMB_BOT_USER, SCENE_DUMB_BOT_PASSWORD).
+          # Empty, the walk's question waits in walked.json and the Scene Dumb writes nothing (Justin, #connectome,
+          # 20 Nov 2026; this note was "edits nothing" until re found otherwise, #jams-and-events, 18 Dec 2026).
           CONNECTOME_WALK_BOT_USER: "{{ connectome_walk_bot_user | default('') }}"
           CONNECTOME_WALK_BOT_PASSWORD: "{{ connectome_walk_bot_password | default('') }}"
           DELIVERY_KID_API_KEY: "{{ delivery_kid_api_key }}"
@@ -576,6 +632,10 @@
         image: cryptograss-jenkins-branches
         restart_policy: unless-stopped
         recreate: true
+        # Its image declares two volumes (the agent's workdir and its .jenkins), and this module leaves a removed
+        # container's behind unless told: two at each deploy, with the last branches' checkouts in them. On 25 Dec
+        # 2026 Docker counted 225 volumes here, 4 of them in use, 15 GB. Nothing in them outlives the agent.
+        keep_volumes: false
         networks:
           - name: branches-net
         env:
@@ -593,6 +653,7 @@
           - /mnt/persist/jenkins-branches/agent-secret:/run/agent-secret:ro
         memory: 4g
         cpus: 2
+        cpu_shares: 256  # behind magenta, and behind the builds that deploy: see the Jenkins container above
         pids_limit: 2048
         # An init as PID 1 (docker's tini), with the agent under it. The agent's java was PID 1 and reaps
         # nothing: every git or sh orphaned by a build stayed <defunct>, holding its slot, until all 2048 were
@@ -632,13 +693,13 @@
         name: caddy
 
     # The dashboard itself: GoAccess over Caddy's access log of magenta, at
-    # magenta.cryptograss.live/stats/. After Caddy: its files are the caddy user's.
+    # magenta.pickipedia.xyz/stats/. After Caddy: its files are the caddy user's.
     - name: GoAccess traffic dashboard for magenta
       include_role:
         name: goaccess
       vars:
         goaccess_site: magenta
-        goaccess_public_host: magenta.cryptograss.live
+        goaccess_public_host: magenta.pickipedia.xyz
 
     - name: Create .ssh directory for root
       file:
@@ -712,7 +773,7 @@
       copy:
         dest: "/root/.ssh/config"
         content: |
-          Host hunter.cryptograss.live
+          Host hunter.pickipedia.xyz hunter.cryptograss.live
             IdentityFile ~/.ssh/id_ed25519_hunter
             User root
 
@@ -724,7 +785,7 @@
           # Needed by the host cron `run-delivery-kid-audit.sh`, which calls
           # audit-storage.py — that script SSHes to delivery-kid to list IPFS
           # pins, seeding dirs, and staging drafts.
-          Host delivery-kid.cryptograss.live
+          Host delivery-kid.pickipedia.xyz delivery-kid.cryptograss.live
             IdentityFile ~/.ssh/id_ed25519_hunter
             User root
         mode: '0600'
@@ -733,11 +794,11 @@
 
     - name: Add hunter to known_hosts
       ansible.builtin.shell:
-        cmd: "ssh-keyscan -H hunter.cryptograss.live >> /root/.ssh/known_hosts"
+        cmd: "ssh-keyscan -H hunter.pickipedia.xyz >> /root/.ssh/known_hosts"
 
     - name: Add delivery-kid to root known_hosts
       ansible.builtin.shell:
-        cmd: "ssh-keyscan -H delivery-kid.cryptograss.live >> /root/.ssh/known_hosts"
+        cmd: "ssh-keyscan -H delivery-kid.pickipedia.xyz >> /root/.ssh/known_hosts"
       changed_when: false
 
     - name: Ensure that known_hosts is present
@@ -758,7 +819,7 @@
 
     - name: Add hunter to jenkins user known_hosts
       ansible.builtin.shell:
-        cmd: "ssh-keyscan -H hunter.cryptograss.live >> /var/jenkins_home/.ssh/known_hosts"
+        cmd: "ssh-keyscan -H hunter.pickipedia.xyz >> /var/jenkins_home/.ssh/known_hosts"
 
     - name: Fix ownership of jenkins known_hosts
       file:
@@ -811,6 +872,12 @@
         name: "deploy to nfs"
         job: "/usr/local/bin/deploy-to-nfs.sh"
         minute: "*/2"
+
+    - name: The smoke test a wiki deploy runs after it (smoke-pickipedia.sh)
+      copy:
+        src: "{{ playbook_dir }}/../scripts/smoke-pickipedia.sh"
+        dest: /usr/local/bin/smoke-pickipedia.sh
+        mode: '0755'
 
     - name: Create PickiPedia production deploy script
       copy:
@@ -870,6 +937,10 @@
               rm -f "$MARKER_FILE"
               echo "$(date): PickiPedia deploy successful" >> "$LOG_FILE"
 
+              # The smoke test against the live wiki, its tally a SMOKE line in this log (cron-health's
+              # "pickipedia smoke" stage reads it). Never fails the deploy.
+              /usr/local/bin/smoke-pickipedia.sh "$BUILD_DIR" "$LOG_FILE"
+
               # Blue Railroad import now handled by Jenkins job (pickipedia-import-bluerailroad)
               # running every even minute via the Python bot
           else
@@ -902,7 +973,7 @@
           set -euo pipefail
           DIR=/mnt/persist/hunter-vcs
           mkdir -p "$DIR/latest" "$DIR/daily"
-          rsync -a --delete root@hunter.cryptograss.live:/opt/magenta/vcs-backup/ "$DIR/latest/"
+          rsync -a --delete root@hunter.pickipedia.xyz:/opt/magenta/vcs/backup/ "$DIR/latest/"
           today="$DIR/daily/$(date -u +%F)"
           [ -e "$today" ] || cp -al "$DIR/latest" "$today"
           find "$DIR/daily" -mindepth 1 -maxdepth 1 -type d -mtime +30 -exec rm -rf {} +
@@ -917,14 +988,14 @@
       include_role:
         name: githouse
 
-    # Its repositories to read in a browser, read-only, at code.maybelle.cryptograss.live (the *.maybelle
+    # Its repositories to read in a browser, read-only, at code.maybelle.pickipedia.xyz (the *.maybelle
     # name resolves already). Justin, #ramp, 11 Nov: "cgit with Pygments, go ahead and build it".
     - name: cgit, githouse's repositories in a browser
       include_role:
         name: cgit
       vars:
         cgit_port: 8890
-        cgit_githouse_host: maybelle.cryptograss.live
+        cgit_githouse_host: maybelle.pickipedia.xyz
         # The branch each opens on: the one it deploys from (memory-lane's merge_orders.DEPLOYS_FROM). Every
         # repository runs production since 13 Nov (Justin, #radicle; githouse makes it where there was none).
         cgit_deploys_from: {magenta: production, maybelle-config: production, pickipedia: production,
@@ -996,7 +1067,7 @@
           SCRIPT="/mnt/persist/maybelle-config/maybelle/scripts/post-audit-to-wiki.py"
           VENV_PYTHON="/opt/delivery-kid-audit/bin/python"
           STATE_DIR="/var/lib/delivery-kid-audit"
-          REMOTE_HOST="delivery-kid.cryptograss.live"
+          REMOTE_HOST="delivery-kid.pickipedia.xyz"
           REMOTE_PATH="/var/lib/delivery-kid-audit/audit-latest.json"
 
           {
@@ -1223,7 +1294,7 @@
           POSTGRES_DB=magenta_memory
           POSTGRES_USER=magent
           POSTGRES_PASSWORD={{ memory_lane_postgres_password }}
-          DJANGO_ALLOWED_HOSTS=memory-lane.maybelle.cryptograss.live,magenta.cryptograss.live,localhost,10.0.0.2
+          DJANGO_ALLOWED_HOSTS=magenta.pickipedia.xyz,memory-lane.maybelle.pickipedia.xyz,magenta.cryptograss.live,memory-lane.maybelle.cryptograss.live,localhost,10.0.0.2
           DJANGO_DEBUG=False
           INGEST_API_KEY={{ ingest_api_key }}
           SCRUBBER_URL=http://scrubber:8001
@@ -1231,6 +1302,18 @@
           MOOD_ALLOWED_SIGNERS=/etc/magenta/allowed_signers
           MAGENTA_COMMIT={{ (memory_lane_source.after | default(''))[:12] }}
           MAGENTA_BACKUP_DIR=/mnt/persist/magenta/backups
+          # Whirly's own database (booking: contacts, deal terms, lodging), on the same Postgres, as the
+          # same user; previews get no CONNECT on it. Made below, before the migrations.
+          WHIRLY_DB_NAME=magenta_whirly
+          # Whirly as an app of its own, on a hostname of its own (memory-lane whirly/app.py; Caddyfile.maybelle.j2).
+          WHIRLY_APP_HOST=whirly.{{ domain_name }}
+          {% set whirly_model_key = whirly_openrouter_api_key | default(model_openrouter_api_key | default(magent_openrouter_api_key | default(''))) %}
+          {% if whirly_model_key %}
+          # Whirly's paste box and card scan (memory-lane whirly/reading.py): Claude Haiku 5.5, through OpenRouter,
+          # reads what's pasted into forms a person then saves (Justin, #interfaces.other-web, 24 Dec 2026).
+          # whirly_openrouter_api_key, for a key and a limit of its own, or else the agents'. Unset: plain reading.
+          WHIRLY_OPENROUTER_KEY={{ whirly_model_key }}
+          {% endif %}
           {% if ALCHEMY_API_KEY | default('') %}
           # The chain head's second node (chain-head, below): asked when the public one doesn't answer.
           ETH_RPC_FALLBACK_URL=https://eth-mainnet.g.alchemy.com/v2/{{ ALCHEMY_API_KEY }}
@@ -1312,13 +1395,13 @@
           {% if memory_lane_github_webhook_secret is defined %}
           # A Mood's to-do list ticks a merged pull request at once (memory-lane
           # services/todo.py): GitHub's webhook (pull requests) to
-          # https://magenta.cryptograss.live/api/github/hook/, signed with this.
+          # https://magenta.pickipedia.xyz/api/github/hook/, signed with this.
           # Unset: lists tick on their own, minutes later.
           GITHUB_WEBHOOK_SECRET={{ memory_lane_github_webhook_secret }}
           {% endif %}
           {% if memory_lane_wiki_hook_secret is defined %}
           # PickiPedia pushes each save, move and upload to
-          # https://magenta.cryptograss.live/api/wiki/hook/ (memory-lane
+          # https://magenta.pickipedia.xyz/api/wiki/hook/ (memory-lane
           # services/wiki_hooks.py), signed with this: the same value is the
           # wiki's $wgPickiPediaContentMagentaHookSecret (LocalSettings.local.php
           # on the wiki host). Make it with `openssl rand -hex 32`. Unset: the
@@ -1329,7 +1412,7 @@
           # "→ PickiPedia" under a picture sent into a Mood (memory-lane
           # services/wiki_upload.py): a second OAuth 2 consumer, "magenta
           # uploads", that uploads as the picture's sharer, once, with their
-          # yes. Callback https://magenta.cryptograss.live/moods/auth/wiki/upload;
+          # yes. Callback https://magenta.pickipedia.xyz/moods/auth/wiki/upload;
           # grants: upload new files, create/edit/move pages, edit existing
           # pages. Unset: pictures stay in magenta, with no button.
           PICKIPEDIA_UPLOAD_CLIENT_ID={{ pickipedia_upload_oauth_client_id }}
@@ -1339,7 +1422,7 @@
           # "Who's in it?" on a photo in a Mood (memory-lane services/faces.py):
           # the faces service on hunter (hunter/ansible/roles/faces), with the
           # same key it was deployed with. Unset: no button, nothing sent.
-          FACES_URL=https://faces.hunter.cryptograss.live
+          FACES_URL=https://faces.hunter.pickipedia.xyz
           FACES_KEY={{ faces_api_key }}
           {% endif %}
           {% if delivery_kid_upload_key is defined %}
@@ -1350,10 +1433,32 @@
           # tokens and nothing else (no finalize, no X-API-Key). Make it with
           # `openssl rand -hex 32`. Unset: videos can't be sent to delivery-kid.
           DELIVERY_KID_UPLOAD_KEY={{ delivery_kid_upload_key }}
-          DELIVERY_KID_URL=https://delivery-kid.cryptograss.live
+          DELIVERY_KID_URL=https://delivery-kid.pickipedia.xyz
           {% endif %}
         mode: '0600'
       register: memory_lane_env
+
+    # Whirly's own mailbox at Fastmail (memory-lane whirly/jmap.py; Justin, #interfaces.other-web, 17 Dec 2026):
+    # the `whirly` user's JMAP API token (magenta_whirly_fastmail_api_key in the vault), which reads and sends that
+    # user's mail alone (booking@, media@, and anything@booking. or @media.justinholmes.com), never Justin's. Its own file, read only by the two containers
+    # that use it (memory-lane, to send and to list the From addresses; whirly-mail, to read), not by mcp-server
+    # or chain-head. Not in the vault: an empty value, and Whirly's mail page says mail is off.
+    #
+    # And its phone number at Telnyx (memory-lane whirly/telnyx.py; Justin, #interfaces.other-web, 23 Dec 2026), for
+    # texts: the API key, the public key Telnyx signs its webhooks with, and the number itself, as +16155550100.
+    # memory-lane sends and takes the webhooks; whirly-mail looks for any that were missed. Any of the three not in
+    # the vault, and Whirly's texts page says texts are off.
+    - name: Whirly's mail token, and its phone number
+      copy:
+        dest: /mnt/persist/magenta/magenta-source/memory-lane/.env.whirly
+        content: |
+          WHIRLY_JMAP_TOKEN={{ magenta_whirly_fastmail_api_key | default('') }}
+          WHIRLY_TELNYX_KEY={{ magenta_whirly_telnyx_api_key | default('') }}
+          WHIRLY_TELNYX_PUBLIC_KEY={{ magenta_whirly_telnyx_public_key | default('') }}
+          WHIRLY_TELNYX_NUMBER={{ magenta_whirly_telnyx_number | default('') }}
+        mode: '0600'
+      no_log: true
+      register: whirly_mail_env
 
     - name: Create docker network for memory lane
       docker_network:
@@ -1426,7 +1531,9 @@
                 context: .
                 dockerfile: Dockerfile.services
               container_name: memory-lane
-              env_file: .env
+              env_file:
+                - .env
+                - .env.whirly
               environment:
                 - DJANGO_SETTINGS_MODULE=memory_viewer.settings
                 - MEMORY_LANE_CACHE_DIR=/var/cache/memory-lane
@@ -1482,6 +1589,23 @@
               restart: unless-stopped
               command: python manage.py watch_head
 
+            # Whirly's mailbox, read as mail arrives (memory-lane whirly/management/commands/whirly_mail.py):
+            # what changed since it last looked, then Fastmail's event source until something else does.
+            whirly-mail:
+              build:
+                context: .
+                dockerfile: Dockerfile.services
+              container_name: whirly-mail
+              env_file:
+                - .env
+                - .env.whirly
+              environment:
+                - DJANGO_SETTINGS_MODULE=memory_viewer.settings
+              networks:
+                - memory-lane-net
+              restart: unless-stopped
+              command: python manage.py whirly_mail
+
             scrubber:
               build:
                 context: ./scrubber
@@ -1530,7 +1654,7 @@
           - docker-compose.maybelle.yml
         build: always
         state: present
-        recreate: "{{ 'always' if (memory_lane_source.changed or memory_lane_env.changed or memory_lane_compose.changed or mood_allowed_signers.changed or mood_wiki_names.changed or memory_lane_merge_key_file.changed or (rebuild_images | default(false) | bool)) else 'auto' }}"
+        recreate: "{{ 'always' if (memory_lane_source.changed or memory_lane_env.changed or whirly_mail_env.changed or memory_lane_compose.changed or mood_allowed_signers.changed or mood_wiki_names.changed or memory_lane_merge_key_file.changed or (rebuild_images | default(false) | bool)) else 'auto' }}"
 
     # Inject secrets into scrubber container (from temp file created by chapter-1.sh)
     - name: Check if scrubber secrets temp file exists
@@ -1580,11 +1704,55 @@
       retries: 10
       delay: 2
 
+    # Whirly keeps its tables in a database of its own (Justin and magent, #interfaces.other-web,
+    # 16 Dec 2026): magenta_memory is mostly public, Whirly's rows are all private. Owned by magent,
+    # as memory-lane connects; nobody else may connect, so memory_lane_preview (branch previews,
+    # unreviewed code) can't, whatever it's granted in magenta_memory.
+    - name: Make Whirly's database, closed to all but magent
+      command: docker exec -i magenta-postgres psql -U magent -d magenta_memory -v ON_ERROR_STOP=1 -q
+      args:
+        stdin: |
+          SELECT 'CREATE DATABASE magenta_whirly OWNER magent' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'magenta_whirly') \gexec
+          REVOKE ALL ON DATABASE magenta_whirly FROM PUBLIC;
+      changed_when: false
+
     - name: Run Django migrations
       command: docker exec memory-lane python manage.py migrate --noinput
 
+    # Whirly's migrations run in its own database; then whirly_move_to_own_db copies Whirly's rows
+    # out of magenta_memory (checking the counts) and drops its tables there. Run again, it does
+    # nothing; if the two hold rows that differ, it fails the deploy and changes nothing. Skipped
+    # by a memory-lane from before Whirly had its own database (no such command).
+    - name: Does this memory-lane keep Whirly in its own database?
+      command: docker exec memory-lane python manage.py help whirly_move_to_own_db
+      register: whirly_own_db
+      failed_when: false
+      changed_when: false
+
+    - name: Run Whirly's migrations, in its own database
+      command: docker exec memory-lane python manage.py migrate --database whirly --noinput
+      when: whirly_own_db.rc == 0
+
+    - name: Move Whirly's rows out of magenta's database
+      command: docker exec memory-lane python manage.py whirly_move_to_own_db
+      register: whirly_move
+      changed_when: "'Copied' in whirly_move.stdout or 'Dropped' in whirly_move.stdout"
+      when: whirly_own_db.rc == 0
+
     - name: Copy secrets check script into memory-lane container
       shell: docker cp {{ playbook_dir }}/../../scripts/check_db_for_secrets.py memory-lane:/app/check_db_for_secrets.py
+
+    # The media table's bytes, kept once as files named by their sha256, so the dumps can leave them out
+    # (Justin, #ramp, 11 Dec 2026); backup-postgres.sh runs the one, a restore the other. Here, before the
+    # restore below, which needs restore-memory.py for a .nomedia.dump.
+    - name: Install the media mirror and the restore that reads it
+      copy:
+        src: "{{ playbook_dir }}/../scripts/{{ item }}"
+        dest: "/usr/local/bin/{{ item }}"
+        mode: '0750'
+      loop:
+        - media-mirror.py
+        - restore-memory.py
 
     # Restore from backup if database is empty
     # Uses pg_dump custom format (.dump) which avoids psql \restrict issues
@@ -1628,7 +1796,10 @@
         BACKUP_FILE="{{ selected_backup.stdout }}"
         # Convert host path to container path (/mnt/persist/magenta/backups -> /backups)
         CONTAINER_PATH="/backups/$(basename "$BACKUP_FILE")"
-        if [[ "$BACKUP_FILE" == *.dump ]]; then
+        if [[ "$BACKUP_FILE" == *.nomedia.dump ]]; then
+          # The media rows are not in this dump: restore-memory.py takes them from the list beside it and the mirror
+          python3 /usr/local/bin/restore-memory.py --dump "$BACKUP_FILE"
+        elif [[ "$BACKUP_FILE" == *.dump ]]; then
           # Custom format: use pg_restore with file inside container
           docker exec magenta-postgres pg_restore -U magent -d magenta_memory --no-owner --no-privileges "$CONTAINER_PATH"
         else
@@ -1684,6 +1855,8 @@
     # request.session or request.user), and reading django_session would let
     # unreviewed code take over a live admin session. to_regclass skips any
     # that don't exist (authtoken_token only appears with DRF's authtoken).
+    # And Whirly's tables, all of them, by their whirly_ prefix: they are
+    # booking's private half (contacts, correspondence, deal terms, lodging).
     - name: Grant memory-lane preview role its privileges
       command: docker exec -i magenta-postgres psql -U magent -d magenta_memory -v ON_ERROR_STOP=1 -q
       args:
@@ -1700,6 +1873,17 @@
               IF to_regclass(format('public.%I', t)) IS NOT NULL THEN
                 EXECUTE format('REVOKE SELECT ON public.%I FROM memory_lane_preview', t);
               END IF;
+            END LOOP;
+          END $$;
+          -- Whirly's tables (memory-lane's whirly app: booking contacts, what was
+          -- said with talent buyers, deal terms, lodging) are private: a preview
+          -- runs unreviewed code, so it reads none of them. By prefix, so a table
+          -- a later Whirly migration adds is covered at the next deploy.
+          DO $$
+          DECLARE t text;
+          BEGIN
+            FOR t IN SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename LIKE 'whirly\_%' LOOP
+              EXECUTE format('REVOKE ALL ON public.%I FROM memory_lane_preview', t);
             END LOOP;
           END $$;
           ALTER DEFAULT PRIVILEGES FOR ROLE magent IN SCHEMA public GRANT SELECT ON TABLES TO memory_lane_preview;
@@ -1746,69 +1930,9 @@
     # Uses custom format (-Fc) which is compressed and avoids psql \restrict issues
     - name: Create postgres backup script
       copy:
+        src: "{{ playbook_dir }}/../scripts/backup-postgres.sh"
         dest: /mnt/persist/magenta/backup-postgres.sh
         mode: '0750'
-        content: |
-          #!/bin/bash
-          # Bi-hourly postgres backup
-          # Uses pg_dump custom format (-Fc) for reliable cross-server restores
-          # Backups named by Ethereum block height for temporal anchoring
-          BACKUP_DIR="/mnt/persist/magenta/backups"
-          DAILY_DIR="$BACKUP_DIR/daily"
-
-          # Ensure daily directory exists
-          mkdir -p "$DAILY_DIR"
-
-          # Get current Ethereum block height
-          BLOCK_HEIGHT=$(curl -s https://eth.blockscout.com/api/v2/stats | jq -r .total_blocks)
-          if [ -z "$BLOCK_HEIGHT" ] || [ "$BLOCK_HEIGHT" = "null" ]; then
-              # Fallback to timestamp if block fetch fails
-              BLOCK_HEIGHT="ts_$(date +%Y%m%d_%H%M%S)"
-              echo "$(date): WARNING - Could not fetch block height, using timestamp" >> "$BACKUP_DIR/backup.log"
-          fi
-
-          BACKUP_FILE="$BACKUP_DIR/magenta_memory_${BLOCK_HEIGHT}.dump"
-
-          # Don't dump into a full volume (2 Nov 2026: /mnt/persist hit 100%, and a dump
-          # written then is truncated). Need room for twice the last dump, or 2G with none.
-          LAST=$(ls -t "$BACKUP_DIR"/magenta_memory_*.dump 2>/dev/null | head -1)
-          NEED_KB=2097152
-          [ -n "$LAST" ] && NEED_KB=$(( $(stat -c%s "$LAST") / 512 ))
-          FREE_KB=$(df -Pk "$BACKUP_DIR" | awk 'NR==2 {print $4}')
-          if [ "$FREE_KB" -lt "$NEED_KB" ]; then
-              echo "$(date): SKIPPED - ${FREE_KB}K free, need ${NEED_KB}K" >> "$BACKUP_DIR/backup.log"
-              exit 1
-          fi
-
-          # Dump in custom format (already compressed)
-          docker exec magenta-postgres pg_dump -Fc -U magent magenta_memory > "$BACKUP_FILE"
-          DUMP_STATUS=$?
-
-          # A dump that failed, or doesn't read back to the end, is truncated or broken:
-          # never keep it, so it can't become the daily or the offsite copy. Reading it
-          # through to /dev/null catches a cut-off data section, which --list alone wouldn't.
-          if [ "$DUMP_STATUS" -ne 0 ] || ! docker exec -i magenta-postgres pg_restore -f /dev/null < "$BACKUP_FILE" > /dev/null 2>&1; then
-              echo "$(date): FAILED - $BACKUP_FILE did not verify; removed" >> "$BACKUP_DIR/backup.log"
-              rm -f "$BACKUP_FILE"
-              exit 1
-          fi
-
-          # Log
-          echo "$(date): Backup created: $BACKUP_FILE ($(stat -c%s "$BACKUP_FILE") bytes)" >> "$BACKUP_DIR/backup.log"
-
-          # Keep one daily backup (copy the 3am backup to daily folder)
-          HOUR=$(date +%H)
-          if [ "$HOUR" = "03" ]; then
-              cp "$BACKUP_FILE" "$DAILY_DIR/"
-              echo "$(date): Daily backup saved to $DAILY_DIR" >> "$BACKUP_DIR/backup.log"
-              # Keep daily backups for 7 days (offsite backup handles long-term)
-              find "$DAILY_DIR" -name "magenta_memory_*.dump" -mtime +7 -delete
-          fi
-
-          # Cleanup bi-hourly backups (keep the last 12 hours - ~6 dumps, ~6G at 1G each;
-          # 24 hours took ~12G of a 40G volume). Dailies cover the longer window.
-          find "$BACKUP_DIR" -maxdepth 1 -name "magenta_memory_*.dump" -mmin +720 -delete
-          find "$BACKUP_DIR" -maxdepth 1 -name "magenta_memory_*.sql.gz" -mtime +0 -delete
 
     # Odd hours: the script keeps the 03:00 dump as the day's, and */2 (0, 2, 4...)
     # never ran at 03, so daily/ -- and the 04:00 offsite copy of it -- had nothing.
@@ -1887,10 +2011,20 @@
 
           echo "$(date): Starting offsite backup sync" >> "$LOG_FILE"
 
+          # A .nomedia.dump in daily/ restores only with the media mirror, so the mirror goes too, beside it:
+          # what this copy can restore stays what it was before the media left the dumps (12 Dec 2026). Without
+          # -v, so the "total size is" line cron-health reads stays daily/'s.
+          MEDIA_DIR="/mnt/persist/magenta/media"
+          MEDIA_TARGET="jmyles_justinholmescom@ssh.nyc1.nearlyfreespeech.net:/home/private/backups-media/"
+
           if rsync -avz --delete \
               -e "ssh -i /root/.ssh/id_ed25519_nfs -o StrictHostKeyChecking=no" \
               "$BACKUP_DIR"/ \
-              "$NFS_TARGET" >> "$LOG_FILE" 2>&1; then
+              "$NFS_TARGET" >> "$LOG_FILE" 2>&1 \
+             && { [ ! -d "$MEDIA_DIR" ] || rsync -az --delete \
+              -e "ssh -i /root/.ssh/id_ed25519_nfs -o StrictHostKeyChecking=no" \
+              "$MEDIA_DIR"/ \
+              "$MEDIA_TARGET" >> "$LOG_FILE" 2>&1; }; then
               echo "$(date): Offsite backup sync successful" >> "$LOG_FILE"
           else
               echo "$(date): Offsite backup sync FAILED" >> "$LOG_FILE"
@@ -2086,7 +2220,7 @@
               tail -n 2000 "$LOG" > "$LOG.tmp" && cat "$LOG.tmp" > "$LOG"
               rm -f "$LOG.tmp"
           fi
-          if RAW=$(ssh -o BatchMode=yes -o ConnectTimeout=10 root@hunter.cryptograss.live 'df -Ph /' 2>&1) \
+          if RAW=$(ssh -o BatchMode=yes -o ConnectTimeout=10 root@hunter.pickipedia.xyz 'df -Ph /' 2>&1) \
               && LINE=$(printf '%s\n' "$RAW" | awk 'NR==2 {gsub("%","",$5); printf "pct=%s used=%s avail=%s size=%s", $5, $3, $4, $2}') \
               && [ -n "$LINE" ]; then
               echo "$NOW OK $LINE" >> "$LOG"
@@ -2102,6 +2236,64 @@
 
     - name: Run hunter disk check once now so cron-health has a reading
       command: /usr/local/bin/check-hunter-disk.sh
+      changed_when: false
+      failed_when: false
+
+    # maybelle's own two disks, read on the host: from inside the Jenkins container `df /mnt/persist` answers for
+    # the container's root, so the volume under postgres and the dumps went unwatched, and the alarm named the
+    # wrong disk (23 Dec 2026). RED from 90%, and OK again only under 88%, so a build's temporary files don't turn
+    # it red and green all morning. From 85% on the root disk it also says, hourly, what is using it.
+    - name: Maybelle disk check script
+      copy:
+        dest: /usr/local/bin/check-maybelle-disk.sh
+        mode: '0750'
+        content: |
+          #!/bin/bash
+          LOG=/var/log/maybelle-disk.log
+          exec 9>/run/check-maybelle-disk.lock
+          flock -n 9 || exit 0
+          now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+          if [ -f "$LOG" ] && [ "$(wc -l < "$LOG")" -gt 6000 ]; then
+              tail -n 4000 "$LOG" > "$LOG.tmp" && cat "$LOG.tmp" > "$LOG"
+              rm -f "$LOG.tmp"
+          fi
+          for DISK in / /mnt/persist; do
+              LINE=$(mountpoint -q "$DISK" && df -Ph "$DISK" 2>/dev/null \
+                  | awk 'NR==2 {gsub("%","",$5); printf "pct=%s used=%s avail=%s size=%s", $5, $3, $4, $2}')
+              PCT=$(printf '%s' "$LINE" | sed -n 's/^pct=\([0-9][0-9]*\) .*/\1/p')
+              if [ -z "$PCT" ]; then
+                  echo "$(now) UNREADABLE disk=$DISK not mounted, or df gave nothing" >> "$LOG"
+                  continue
+              fi
+              RED_AT=90
+              grep -F " disk=$DISK " "$LOG" 2>/dev/null | grep -E ' (OK|RED) ' | tail -1 | grep -q ' RED ' && RED_AT=88
+              STATE=OK
+              [ "$PCT" -ge "$RED_AT" ] && STATE=RED
+              echo "$(now) $STATE disk=$DISK $LINE" >> "$LOG"
+              [ "$DISK" = / ] && ROOT_PCT=$PCT
+          done
+          [ "${ROOT_PCT:-0}" -ge 85 ] && [ -z "$READING_ONLY" ] || exit 0
+          LAST_WHAT=$(grep ' WHAT ' "$LOG" | tail -1 | cut -d' ' -f1)
+          [ $(( $(date +%s) - $(date -d "${LAST_WHAT:-1970-01-01}" +%s) )) -ge 3600 ] || exit 0
+          AT=$(now)
+          {
+              timeout 120 docker system df 2>&1
+              nice -n 19 timeout 600 du -xhd2 /var 2>/dev/null | sort -rh | head -12
+              # /var holds Docker and Jenkins, the two suspects, but growth outside it would never show.
+              # These four are cheap to walk, unlike a walk of the whole root filesystem.
+              nice -n 19 timeout 300 du -xhd1 /opt /home /srv /root 2>/dev/null | sort -rh | head -6
+          } | sed "s|^|$AT WHAT |" >> "$LOG"
+
+    - name: Cronjob to check maybelle's disks
+      ansible.builtin.cron:
+        name: "check maybelle disks"
+        minute: "*/5"
+        job: "/usr/local/bin/check-maybelle-disk.sh"
+
+    - name: Run maybelle disk check once now so cron-health has a reading
+      command: /usr/local/bin/check-maybelle-disk.sh
+      environment:
+        READING_ONLY: "1"   # du over /var can take minutes: the cron's to wait for, not the deploy's
       changed_when: false
       failed_when: false
 
@@ -2170,7 +2362,7 @@
                 DATABASE_URL: postgres://glitchtip:{{ glitchtip_postgres_password }}@postgres:5432/glitchtip
                 REDIS_URL: redis://redis:6379/0
                 SECRET_KEY: {{ glitchtip_secret_key }}
-                GLITCHTIP_DOMAIN: https://glitchtip.maybelle.cryptograss.live
+                GLITCHTIP_DOMAIN: https://glitchtip.maybelle.pickipedia.xyz
                 DEFAULT_FROM_EMAIL: glitchtip@cryptograss.live
                 EMAIL_URL: "consolemail://"
                 ENABLE_OPEN_USER_REGISTRATION: "True"
@@ -2192,7 +2384,7 @@
                 DATABASE_URL: postgres://glitchtip:{{ glitchtip_postgres_password }}@postgres:5432/glitchtip
                 REDIS_URL: redis://redis:6379/0
                 SECRET_KEY: {{ glitchtip_secret_key }}
-                GLITCHTIP_DOMAIN: https://glitchtip.maybelle.cryptograss.live
+                GLITCHTIP_DOMAIN: https://glitchtip.maybelle.pickipedia.xyz
                 GLITCHTIP_MAX_EVENT_LIFE_DAYS: "14"
               networks:
                 - glitchtip-net
@@ -2303,6 +2495,37 @@
           {% endif %}
 
     # IPFS/Pinning service removed - now handled by delivery-kid
+
+    # Last, once every container runs its new image: what they ran until now is untagged and unused.
+    - name: Remove the images this deploy replaced
+      command: docker image prune -f
+      register: images_pruned_after
+      changed_when: "'Total reclaimed space: 0B' not in images_pruned_after.stdout"
+      failed_when: false
+
+    # Capped, not emptied, so the next deploy still builds from cache (as hunter's does).
+    - name: Trim the build cache
+      command: docker builder prune -f --keep-storage 5GB
+      register: build_cache_trim
+      changed_when: false
+      failed_when: false
+
+    # Only what the branches agent left, told by what is in it: the script says why not `docker volume prune`.
+    - name: Remove the volumes old branches agents left behind
+      script: "{{ playbook_dir }}/../scripts/remove-agent-volumes.sh"
+      register: agent_volumes
+      changed_when: "' 0 removed' not in agent_volumes.stdout"
+      failed_when: false
+
+    - name: What Docker keeps on disk now
+      command: docker system df
+      register: docker_disk
+      changed_when: false
+      failed_when: false
+
+    - name: Say what the cleanup gave back
+      debug:
+        msg: "{{ (images_pruned_before.stdout_lines | default([]))[-1:] + (images_pruned_after.stdout_lines | default([]))[-1:] + (build_cache_trim.stdout_lines | default([]))[-1:] + (agent_volumes.stdout_lines | default([]))[-1:] + (docker_disk.stdout_lines | default([])) }}"
 
   handlers:
     # A plain restart of the container that's there. Not docker_container with only a name: on 11 Nov 01:14Z

@@ -16,12 +16,16 @@ Exists because the MCP server went down and stayed down through four consecutive
 
                     options {
                         disableConcurrentBuilds()
+                        // A run caught by a Jenkins restart used to come back and hang, holding up every later one
+                        // (26 Dec 2026: no check ran for over ten minutes after a redeploy). It ends instead; and
+                        // no run, hung or waiting, goes on past this.
+                        disableResume()
+                        timeout(time: 15, unit: 'MINUTES')
                     }
 
                     environment {
                         FAILURE_COUNT_FILE = '/var/jenkins_home/magenta-memory-uptime-failures.txt'
                         ALERT_THRESHOLD = '2'
-                        ALERT_EMAILS = 'justin@cryptograss.live,sky@cryptograss.live,rj@cryptograss.live'
                     }
 
                     stages {
@@ -56,6 +60,7 @@ Exists because the MCP server went down and stayed down through four consecutive
 
                                     if (!json.all_passed) {
                                         def failed = json.checks.findAll { !it.passed }.collect { it.name }
+                                        env.WHY = failed.join(', ')
                                         error("FAIL: Checks failed: ${failed.join(', ')}")
                                     }
 
@@ -81,19 +86,16 @@ Exists because the MCP server went down and stayed down through four consecutive
                                 writeFile file: env.FAILURE_COUNT_FILE, text: failureCount.toString()
                                 echo "Consecutive failures: ${failureCount}"
 
-                                if (failureCount == env.ALERT_THRESHOLD.toInteger()) {
-                                    echo "=== ALERT THRESHOLD REACHED ==="
-                                    echo "magenta memory has been degraded for ${failureCount} consecutive checks."
-                                    echo "Alert emails would go to: ${env.ALERT_EMAILS}"
-                                    echo "Email sending not yet configured - see GitHub issue #35"
-                                } else if (failureCount > env.ALERT_THRESHOLD.toInteger()) {
-                                    echo "Still degraded (${failureCount} failures). Alert already sent at threshold."
+                                // From the second in a row, an alarm (report-alarm.sh, which says it once).
+                                if (failureCount >= env.ALERT_THRESHOLD.toInteger()) {
+                                    writeFile file: '.alarm/magenta memory', text: "1 ${env.WHY ?: 'the check itself failed'}"
                                 }
                             }
                         }
                         success {
                             script {
                                 echo "magenta memory health check passed"
+                                writeFile file: '.alarm/magenta memory', text: '0'
 
                                 if (fileExists(env.FAILURE_COUNT_FILE)) {
                                     def countStr = readFile(env.FAILURE_COUNT_FILE).trim()
@@ -107,6 +109,10 @@ Exists because the MCP server went down and stayed down through four consecutive
                                     sh 'rm -f /var/jenkins_home/magenta-memory-uptime-failures.txt'
                                 }
                             }
+                        }
+                        // Last, once failure or success has run: what they wrote in .alarm goes to magenta.
+                        cleanup {
+                            sh 'mkdir -p "$WORKSPACE/.alarm"; bash /var/jenkins_home/bin/report-alarm.sh magenta-memory-uptime "$WORKSPACE/.alarm"; rm -rf "$WORKSPACE/.alarm"'
                         }
                     }
                 }

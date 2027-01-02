@@ -124,4 +124,4 @@ Check this in the Jenkins console output to confirm which version is running.
 
 ## License
 
-MIT
+The Rabbithole Bacon License 1.0. See [LICENSE.MD](../../LICENSE.MD).

@@ -1,5 +1,5 @@
 all:
   hosts:
     maybelle:
-      ansible_host: maybelle.cryptograss.live
+      ansible_host: maybelle.pickipedia.xyz
       ansible_user: root

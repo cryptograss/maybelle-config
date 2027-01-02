@@ -51,7 +51,7 @@ echo "  Pulling database from hunter..."
 mkdir -p /mnt/persist/magenta/backups
 
 # Pull from hunter (using forwarded agent) in custom format
-ssh root@hunter.cryptograss.live "docker exec magenta-postgres pg_dump -Fc -U magent magenta_memory" \
+ssh root@hunter.pickipedia.xyz "docker exec magenta-postgres pg_dump -Fc -U magent magenta_memory" \
     > "/mnt/persist/magenta/backups/${BACKUP_FILENAME}"
 
 # Report size

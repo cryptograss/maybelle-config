@@ -44,7 +44,7 @@ Deployment runs FROM maybelle (same pattern as hunter):
 
 ```bash
 # From your laptop - pipe vault password to deploy script
-echo "$ANSIBLE_VAULT_PASSWORD" | ssh root@maybelle.cryptograss.live \
+echo "$ANSIBLE_VAULT_PASSWORD" | ssh root@maybelle.pickipedia.xyz \
     /mnt/persist/maybelle-config/maybelle/scripts/deploy-pickipedia.sh --fresh-host
 ```
 
@@ -127,11 +127,11 @@ This is a separate task from the migration itself.
 
 ```bash
 # Initial deployment (from laptop)
-echo "$ANSIBLE_VAULT_PASSWORD" | ssh root@maybelle.cryptograss.live \
+echo "$ANSIBLE_VAULT_PASSWORD" | ssh root@maybelle.pickipedia.xyz \
     /mnt/persist/maybelle-config/maybelle/scripts/deploy-pickipedia.sh --fresh-host
 
 # Subsequent deploys (no --fresh-host needed)
-echo "$ANSIBLE_VAULT_PASSWORD" | ssh root@maybelle.cryptograss.live \
+echo "$ANSIBLE_VAULT_PASSWORD" | ssh root@maybelle.pickipedia.xyz \
     /mnt/persist/maybelle-config/maybelle/scripts/deploy-pickipedia.sh
 
 # SSH to new server

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Each Mood's folder as a gallery: https://folders.hunter.cryptograss.live/<slug>/ (Justin, #uploads-and-embeds,
+"""Each Mood's folder as a gallery: https://folders.hunter.pickipedia.xyz/<slug>/ (Justin, #uploads-and-embeds,
 19 Nov: "a simple gallery, showing only certain file types, from the mood directory").
 
 The screenshots and recordings an emergent leaves in its Mood's directory (/opt/magenta/moods/<slug>) were
@@ -18,7 +18,7 @@ A file is hard-linked, so it costs no space; where that can't be done (another f
 COPY_MAX is copied, and a bigger one left out. A file gone from the Mood is gone from here the next minute.
 Public, as the Moods are.
 
-    mood-folders.py [--base-dir /opt/magenta] [--out /var/lib/mood-folders] [--domain hunter.cryptograss.live]
+    mood-folders.py [--base-dir /opt/magenta] [--out /var/lib/mood-folders] [--domain hunter.pickipedia.xyz]
 """
 
 import argparse
@@ -220,7 +220,7 @@ def gallery(slug, files, domain, now):
                      f'<small>{when}Z · {size(st.st_size)}</small></figcaption></figure>')
     sub = (f'{len(files)} file{"" if len(files) == 1 else "s"}, newest first. Pictures, video, sound and PDFs '
            f'from this Mood\'s folder on hunter; repositories are on GitHub. '
-           f'<a href="https://magenta.cryptograss.live/moods/{quote(slug)}/">#{html.escape(slug)} in magenta</a> · '
+           f'<a href="https://magenta.pickipedia.xyz/moods/{quote(slug)}/">#{html.escape(slug)} in magenta</a> · '
            f'<a href="/">every Mood\'s folder</a>')
     body = (f'<h1>#{html.escape(slug)}\'s folder</h1><p class="sub">{sub}</p>'
             + (f'<div class="grid">{"".join(cards)}</div>' if cards else '<p>Nothing to show yet.</p>'))
@@ -295,7 +295,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--base-dir', default='/opt/magenta', type=Path)
     ap.add_argument('--out', default='/var/lib/mood-folders', type=Path)
-    ap.add_argument('--domain', default='hunter.cryptograss.live')
+    ap.add_argument('--domain', default='hunter.pickipedia.xyz')
     args = ap.parse_args(argv)
     failed = []
     build(args.base_dir, args.out, args.domain, failed=failed)

@@ -2,13 +2,19 @@
 # Thin image — MediaWiki code is bind-mounted from /var/www/pickipedia
 # MariaDB socket is mounted from host
 
-# Pinned to the release that fixes CVE-2026-109618/-109619 (21 Oct 2026).
-# Multi-arch manifests for php:8.2.35-apache are published; unpinned from the amd64/php workaround.
-# Note: PHP 8.2 reaches end of life on 31 Dec 2026.
-FROM php:8.2.35-apache
+# Pinned to the release that fixes CVE-2026-128988 (17 Dec 2026: escapeshellcmd and escapeshellarg let shell
+# syntax through under a legacy multibyte locale) and four other criticals fixed with it; 8.2.35 before it
+# fixed CVE-2026-109618/-109619. Multi-arch manifests for php:8.2.37-apache are published.
+# PHP 8.2 reaches end of life on 31 Dec 2026: this is its last stop, and the next change here is the 8.3 line.
+FROM php:8.2.37-apache
 
 # Install PHP extensions needed by MediaWiki. ghostscript, poppler-utils and
 # librsvg2-bin draw PDF pages and SVGs (pickipedia LocalSettings: PdfHandler, rsvg).
+# exif reads a photo's rotate tag, which phones set in place of turning the picture: without it MediaWiki draws
+# such a photo's thumbnails sideways (found on a room's January poster, #jams-and-events, 31 Dec 2026).
+# python3 (its standard library and no more) and fonts-liberation, with librsvg2-bin, draw the picture a shared bacon
+# link shows, when somebody shares it (Justin, #connectome, 24 Dec 2026, 19:19Z; pickipedia:
+# assets/connectome/picture.php runs tools/card_picture.py). Liberation Serif stands in for the cards' Georgia.
 RUN apt-get update && apt-get install -y \
     libicu-dev \
     libzip-dev \
@@ -19,6 +25,8 @@ RUN apt-get update && apt-get install -y \
     ghostscript \
     poppler-utils \
     librsvg2-bin \
+    fonts-liberation \
+    python3 \
     ffmpeg \
     lua5.4 \
     liblua5.4-dev \
@@ -31,6 +39,7 @@ RUN apt-get update && apt-get install -y \
         mysqli \
         opcache \
         gd \
+        exif \
         zip \
         calendar \
         bcmath \
@@ -76,6 +85,12 @@ RUN printf '\n# See Dockerfile: subpage titles need encoded slashes preserved.\n
     && sed -i 's|<VirtualHost \*:80>|<VirtualHost *:80>\n\tAllowEncodedSlashes NoDecode|' /etc/apache2/sites-available/000-default.conf
 
 # PHP configuration matching current production settings
+#
+# opcache.revalidate_freq = 0: every request runs the code that is on disk. Deploys are an rsync into the bind mount,
+# with no restart, and at 60 each file was looked at again on its own minute: for up to a minute after a deploy the
+# wiki ran some new files with some old ones. On 28 Dec 2026 the smoke test died on a PHP Error 30 seconds after a
+# deploy whose new Hooks.php asks PostData.php for a new constant; those two files, swapped under a cache set that way,
+# give that Error until the old one is looked at again. Looking costs a stat per file, a few milliseconds a page.
 RUN { \
     echo 'memory_limit = 256M'; \
     echo 'upload_max_filesize = 2G'; \
@@ -94,7 +109,7 @@ RUN { \
     echo 'opcache.memory_consumption = 256'; \
     echo 'opcache.max_accelerated_files = 10000'; \
     echo 'opcache.validate_timestamps = 1'; \
-    echo 'opcache.revalidate_freq = 60'; \
+    echo 'opcache.revalidate_freq = 0'; \
     echo ''; \
     echo '; APCu'; \
     echo 'apc.enabled = 1'; \

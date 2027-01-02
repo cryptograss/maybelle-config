@@ -50,7 +50,7 @@ def main():
     print("\nConnecting to maybelle...")
     print()
 
-    maybelle = 'root@maybelle.cryptograss.live'
+    maybelle = 'root@maybelle.pickipedia.xyz'
     import_script = '/mnt/persist/maybelle-config/maybelle/scripts/import-pickipedia.sh'
 
     result = subprocess.run(

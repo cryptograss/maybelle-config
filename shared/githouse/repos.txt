@@ -4,3 +4,4 @@ cryptograss/pickipedia
 cryptograss/pickipedia-mcp
 cryptograss/arthel
 cryptograss/rabbithole
+cryptograss/magentoid

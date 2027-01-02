@@ -114,9 +114,14 @@ class PollerSignInTest(unittest.TestCase):
     def test_only_the_pollers_own_shell_sources_it(self):
         signed = poller_command('--emergent magent', True)
         self.assertTrue(signed.startswith('set -a; . ~/.config/magenta/poller.env; set +a; nohup '))
-        self.assertTrue(signed.endswith('--emergent magent >> /tmp/mood-poller.log 2>&1 &'))
+        self.assertTrue(signed.endswith('--emergent magent --base http://10.0.0.2:3000 >> /tmp/mood-poller.log 2>&1 &'))
         self.assertNotIn('poller.env', poller_command('--emergent magent', False))
         self.assertNotIn("'", signed)  # run_command wraps it in single quotes for su
+
+    def test_the_poller_reaches_memory_lane_by_address(self):
+        # Not by a public name: cryptograss.live lapsed on 13 Dec 2026 and silenced every poller.
+        self.assertIn('--base http://10.0.0.2:3000 ', poller_command('--emergent magent', True))
+        self.assertNotIn('cryptograss.live', poller_command('--emergent magent', True))
 
 
 class PruneExportsTest(unittest.TestCase):

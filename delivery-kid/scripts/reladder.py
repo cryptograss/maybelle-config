@@ -37,7 +37,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-DEFAULT_GATEWAY = "https://ipfs.delivery-kid.cryptograss.live/ipfs"
+DEFAULT_GATEWAY = "https://ipfs.delivery-kid.pickipedia.xyz/ipfs"
 
 # Kept in step with app/services/transcode.py. Only the rungs strictly below
 # the source are encoded; the source rung itself is copied.

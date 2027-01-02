@@ -1,6 +1,6 @@
 pipelineJob('maybelle-disk-reclaim') {
     description('Reclaim disk space on maybelle by pruning old Jenkins build history, ' +
-                'workspace output dirs, and dangling Docker layers. Trigger manually when ' +
+                'and workspace output dirs. Docker\'s old images go at each maybelle deploy. Trigger manually when ' +
                 'you see ENOSPC in a build; also runs weekly on Sundays as prevention.')
 
     properties {
@@ -72,21 +72,6 @@ pipelineJob('maybelle-disk-reclaim') {
                                         echo "removing $dir ($size)"
                                         rm -rf "$dir"
                                     done
-                                \'\'\'
-                            }
-                        }
-
-                        stage('Prune Docker (if daemon reachable)') {
-                            steps {
-                                // The Jenkins container has docker CLI + socket mount for
-                                // arthel builds that use docker. system prune -af reclaims
-                                // dangling images and stopped containers.
-                                sh \'\'\'
-                                    if docker version > /dev/null 2>&1; then
-                                        docker system prune -af --volumes || true
-                                    else
-                                        echo "docker not reachable from this container, skipping"
-                                    fi
                                 \'\'\'
                             }
                         }

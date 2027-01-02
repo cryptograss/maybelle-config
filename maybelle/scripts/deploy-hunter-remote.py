@@ -96,7 +96,7 @@ def main():
     print("\nConnecting to maybelle...")
     print()
 
-    maybelle = 'root@maybelle.cryptograss.live'
+    maybelle = 'root@maybelle.pickipedia.xyz'
     deploy_script = '/mnt/persist/maybelle-config/maybelle/scripts/deploy-hunter.sh'
 
     # Pass flags through to the remote script

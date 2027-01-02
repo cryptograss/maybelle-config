@@ -130,13 +130,36 @@
       exec /usr/local/sbin/hunter-disk-report --motd
 
 # Git work that exists only on hunter (a branch on no remote, an uncommitted edit), in any
-# home, kept hourly in /opt/magenta/vcs-backup for maybelle to pull (maybelle.yml: hunter VCS
+# home, kept hourly in /opt/magenta/vcs/backup for maybelle to pull (maybelle.yml: hunter VCS
 # backup). hunter stays cheap to lose (Justin, emergence, 1 Nov 2026). It only reads the checkouts.
+#
+# It runs as root, over directories every container can write, so systemd holds it to what it does
+# (re found the hole, docs-tests-qa, 28 Nov; magent, the sandbox, 5 Dec): it may read anything, and
+# write only /opt/magenta/vcs. That directory is its own because the job swaps a finished backup in
+# by renaming backup.part to backup, which writes their parent: /opt/magenta itself, if the backup sat
+# there. Of root's powers it keeps one, reading what isn't its own (CAP_DAC_READ_SEARCH): no writing
+# past a file's permissions, no chown, no mounts, no network, no new privileges.
 - name: Install the unpushed-work script
   copy:
     src: vcs-unpushed.py
     dest: /usr/local/sbin/hunter-vcs-unpushed
     mode: "0755"
+
+- name: The unpushed-work backup's own directory, root's alone
+  file:
+    path: /opt/magenta/vcs
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+- name: The backup's old place, beside the homes (the swap there needed /opt/magenta writable)
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /opt/magenta/vcs-backup
+    - /opt/magenta/vcs-backup.part
 
 - name: Unpushed-work service
   copy:
@@ -144,14 +167,41 @@
     mode: "0644"
     content: |
       [Unit]
-      Description=Keep git work that exists only on hunter in /opt/magenta/vcs-backup
+      Description=Keep git work that exists only on hunter in /opt/magenta/vcs/backup
 
       [Service]
       Type=oneshot
-      ExecStart=/usr/local/sbin/hunter-vcs-unpushed --base-dir /opt/magenta --out /opt/magenta/vcs-backup
+      ExecStart=/usr/local/sbin/hunter-vcs-unpushed --base-dir /opt/magenta --out /opt/magenta/vcs/backup
       TimeoutStartSec=30min
       Nice=10
       IOSchedulingClass=idle
+      # Reads anything; writes only its own directory.
+      ProtectSystem=strict
+      ReadWritePaths=/opt/magenta/vcs
+      ProtectHome=yes
+      PrivateTmp=yes
+      PrivateDevices=yes
+      UMask=0077
+      # No ~/.gitconfig of root's to read, and nothing found where it would look.
+      Environment=HOME=/nonexistent
+      # Of root's powers, only reading what isn't its own.
+      CapabilityBoundingSet=CAP_DAC_READ_SEARCH
+      NoNewPrivileges=yes
+      # Nothing it does goes over a network: git is asked never to fetch (GIT_NO_LAZY_FETCH).
+      PrivateNetwork=yes
+      RestrictAddressFamilies=AF_UNIX
+      ProtectKernelTunables=yes
+      ProtectKernelModules=yes
+      ProtectKernelLogs=yes
+      ProtectControlGroups=yes
+      ProtectClock=yes
+      ProtectHostname=yes
+      RestrictNamespaces=yes
+      RestrictSUIDSGID=yes
+      RestrictRealtime=yes
+      LockPersonality=yes
+      SystemCallArchitectures=native
+      SystemCallFilter=@system-service
 
 - name: Unpushed-work timer
   copy:
@@ -180,3 +230,22 @@
     - docker-builder-prune.timer
     - hunter-disk-report.timer
     - hunter-vcs-unpushed.timer
+
+# Run the unpushed-work job once, now, in its sandbox, and fail the deploy if it fails: what a container
+# could not stand in for (the system-call filter, the namespaces) is tried while someone is watching,
+# not an hour later in a log (re's review, docs-tests-qa, 5 Dec). A oneshot: start waits for it to end.
+# About a minute and a half on 5 Dec, over 22 checkouts.
+- name: The time, before the unpushed-work job runs (ansible_date_time is the play's start, not now)
+  command: date +%s
+  register: vcs_started
+  changed_when: false
+
+- name: The unpushed-work job, once, in its sandbox
+  command: systemctl start hunter-vcs-unpushed.service
+  changed_when: false
+
+- name: Its backup was written by that run, where maybelle pulls it from
+  stat:
+    path: /opt/magenta/vcs/backup/manifest.json
+  register: vcs_manifest
+  failed_when: not vcs_manifest.stat.exists or (vcs_manifest.stat.mtime | int) < (vcs_started.stdout | int)

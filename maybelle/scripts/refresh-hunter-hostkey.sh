@@ -1,23 +1,28 @@
 #!/bin/bash
 # Refresh hunter's SSH host key in maybelle's known_hosts
-# Run this after wiping/rebuilding hunter
+# Run this after wiping/rebuilding hunter. Both of hunter's names: hunter.pickipedia.xyz, and
+# hunter.cryptograss.live, which maybelle still pins (cryptograss.live lapsed 13 Dec 2026).
 
 set -e
 
 echo "Refreshing hunter's SSH host key on maybelle..."
 echo ""
 
-# Remove old key and add new one
-ssh root@maybelle.cryptograss.live '
-    ssh-keygen -R hunter.cryptograss.live 2>/dev/null || true
-    ssh-keygen -R hunter.cryptograss.live,5.78.83.4 2>/dev/null || true
-    ssh-keyscan -H hunter.cryptograss.live >> /root/.ssh/known_hosts
+# Remove old keys and add new ones
+ssh root@maybelle.pickipedia.xyz '
+    for h in hunter.pickipedia.xyz hunter.cryptograss.live; do
+        ssh-keygen -R $h 2>/dev/null || true
+        ssh-keygen -R $h,5.78.83.4 2>/dev/null || true
+        ssh-keyscan -H $h >> /root/.ssh/known_hosts
+    done
 
     # Also update for jenkins user
     docker exec jenkins bash -c "
-        ssh-keygen -R hunter.cryptograss.live 2>/dev/null || true
-        ssh-keygen -R hunter.cryptograss.live,5.78.83.4 2>/dev/null || true
-        ssh-keyscan -H hunter.cryptograss.live >> /var/jenkins_home/.ssh/known_hosts
+        for h in hunter.pickipedia.xyz hunter.cryptograss.live; do
+            ssh-keygen -R \$h 2>/dev/null || true
+            ssh-keygen -R \$h,5.78.83.4 2>/dev/null || true
+            ssh-keyscan -H \$h >> /var/jenkins_home/.ssh/known_hosts
+        done
         chown 1000:1000 /var/jenkins_home/.ssh/known_hosts
     "
 '

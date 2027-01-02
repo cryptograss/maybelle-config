@@ -37,7 +37,7 @@ if ssh -i "$SSH_KEY" -o StrictHostKeyChecking=no "root@${VPS_HOST}" \
 
     # Sync to hunter for preview environments
     log "Syncing to hunter..."
-    if rsync -avz "$BACKUP_DIR"/ root@hunter.cryptograss.live:/opt/magenta/pickipedia-backups/ >> "$LOG_FILE" 2>&1; then
+    if rsync -avz "$BACKUP_DIR"/ root@hunter.pickipedia.xyz:/opt/magenta/pickipedia-backups/ >> "$LOG_FILE" 2>&1; then
         log "Sync to hunter complete"
     else
         log "WARNING - sync to hunter failed"

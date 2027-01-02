@@ -1,0 +1,37 @@
+---
+# Kernel TLS off, on every box we run: CVE-2026-145930, "Dirty Wrap" (oss-security 2026/q4/1214, 16 Dec 2026).
+# A local user, or code in any container, overwrites the page cache of a file it can only read: /bin/su, say, or
+# a file in an image layer that other containers share. A public exploit gives root on Ubuntu 24.04, whose kernel
+# loads `tls` by itself. Nothing of ours uses kernel TLS (Caddy, Jetty, gunicorn and Postgres do TLS in user space).
+#
+# The fix is a kernel with commit 80a14190 (upstream 6.1.195, 6.6.165, 6.12.122, 6.18.68, 7.3.9); Ubuntu's noble
+# kernel had none on 17 Dec. Until one runs here, `tls` can't load: "install tls /bin/false" refuses it even when
+# something asks for it by name, which a blacklist doesn't. bonding pulls tls in, so it goes too; we bond nothing.
+
+- name: tls and bonding can't load
+  copy:
+    dest: /etc/modprobe.d/no-ktls.conf
+    owner: root
+    group: root
+    mode: '0644'
+    content: |
+      # From maybelle-config (shared/ansible/roles/no-ktls), for CVE-2026-145930. Not by hand.
+      install tls /bin/false
+      install bonding /bin/false
+
+- name: Unloaded now, if loaded
+  command: modprobe -r bonding tls
+  register: ktls_unload
+  changed_when: false
+  failed_when: false
+
+- name: What the kernel has loaded
+  command: cat /proc/modules
+  register: ktls_modules
+  changed_when: false
+
+- name: Neither is loaded
+  assert:
+    that:
+      - ktls_modules.stdout_lines | select('match', '^(tls|bonding) ') | list | length == 0
+    fail_msg: "tls or bonding is still loaded and in use ({{ ktls_unload.stderr | default('') }}); CVE-2026-145930 stays open until it isn't, or until a fixed kernel runs"

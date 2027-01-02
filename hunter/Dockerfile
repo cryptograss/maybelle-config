@@ -47,13 +47,13 @@ RUN npm install -g @anthropic-ai/sdk playwright
 # Claude Code, which magenta's Claude turns run on. Pinned: a new model's alias
 # ('fable' for Fable 5.2) arrives with a new version, and unpinned, the build
 # cache held the old one for days. To update it, raise this and redeploy hunter.
-ARG CLAUDE_CODE_VERSION=2.1.322
+ARG CLAUDE_CODE_VERSION=2.1.354
 RUN npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}
 
 # Pi, the open-source harness other agents run on (memory-lane poller/pi_harness.py).
 # Pinned: the runner's translation was written against this version's output.
 # Its built-in model list is the Mood's model menu, so a new model needs a new Pi.
-ARG PI_VERSION=1.5.2
+ARG PI_VERSION=1.12.0
 RUN npm install -g @earendil-works/pi-coding-agent@${PI_VERSION}
 
 # PickiPedia's MCP server, as every agent and magent run it: our fork of
@@ -61,7 +61,7 @@ RUN npm install -g @earendil-works/pi-coding-agent@${PI_VERSION}
 # as proposed, so the wiki's verification gate takes them. Upstream's doesn't,
 # and the gate refuses its edits. Pinned: merging the fork changes nothing
 # that runs until this line does. Outside /home, so no mount hides it.
-ARG PICKIPEDIA_MCP_COMMIT=182f1ec4e49b2e91674454f560fcced328d0b903
+ARG PICKIPEDIA_MCP_COMMIT=0999b90b67c65a0229f68aec42ad9ac7525be996
 RUN git clone --quiet https://github.com/cryptograss/pickipedia-mcp.git /opt/pickipedia-mcp \
     && cd /opt/pickipedia-mcp && git checkout --quiet "$PICKIPEDIA_MCP_COMMIT" \
     && npm ci --ignore-scripts --no-audit --no-fund && npm run build \
@@ -162,8 +162,8 @@ ENV PATH="/root/.local/bin:$PATH"
 
 # memory-lane's Python dependencies, for the Mood poller (/usr/bin/python3),
 # from its requirements file alone: rebuilt when the file changes, cached when
-# it doesn't.
-ADD https://raw.githubusercontent.com/cryptograss/magenta/main/memory-lane/requirements.txt /tmp/memory-lane-requirements.txt
+# it doesn't. production's, the code the poller runs (build-image's magenta-source).
+ADD https://raw.githubusercontent.com/cryptograss/magenta/production/memory-lane/requirements.txt /tmp/memory-lane-requirements.txt
 RUN /root/.local/bin/uv pip install --python /usr/bin/python3 --break-system-packages -r /tmp/memory-lane-requirements.txt
 
 # Install godogen Python dependencies into a dedicated Python 3.12 venv.
