@@ -154,6 +154,18 @@ if [ "$REPLAY" = true ]; then
     ANSIBLE_CMD="$ANSIBLE_CMD -e watcher_replay_from_start=true"
 fi
 
+# On a drill's maybelle (shared/ansible/drill.yml), hunter is the drill's too: its name is pinned to 10.0.0.3 in
+# /etc/hosts, on the drill's own private network.
+if [ -e /etc/cryptograss-drill ]; then
+    HUNTER_AT=$(getent ahostsv4 "$HUNTER_HOST" | awk 'NR==1 {print $1}')
+    if [ "$HUNTER_AT" != "10.0.0.3" ]; then
+        echo "ERROR: this is a drill, and $HUNTER_HOST is ${HUNTER_AT:-nowhere} here, not the drill's 10.0.0.3. Run chapter 1 first."
+        exit 1
+    fi
+    echo "A DRILL: hunter at 10.0.0.3"
+    ANSIBLE_CMD="$ANSIBLE_CMD -e @$REPO_DIR/shared/ansible/drill.yml"
+fi
+
 # The status of ansible, not of tee: without pipefail a failed run read as success.
 set -o pipefail
 if bash -c "$ANSIBLE_CMD" 2>&1 | tee "$LOG_FILE"; then

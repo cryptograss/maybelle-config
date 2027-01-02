@@ -486,6 +486,14 @@ pipelineJob('cron-health') {
                                             echo "FAIL: the offsite copy is empty: daily/ had nothing to send"
                                             exit 1
                                         fi
+                                        # backup-to-nfs.sh says each run whether it may delete there. Refused: what's here
+                                        # looks emptied, and the copy outside Hetzner is being kept from it.
+                                        DELETION=\\$(grep ": deletion " "\\$LOG" | tail -1 || true)
+                                        echo "\\${DELETION:-no word on deletion yet}"
+                                        if echo "\\$DELETION" | grep -q ": deletion refused"; then
+                                            echo "FAIL: the dumps or the media here are far smaller than at NearlyFreeSpeech: is magenta's memory whole?"
+                                            exit 1
+                                        fi
                                         echo "OK"
                                     """
                                 }

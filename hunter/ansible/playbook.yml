@@ -11,8 +11,16 @@
 
   vars:
     caddy_config_type: "hunter"  # Use hunter-specific Caddyfile template
+    drill: false   # true only from shared/ansible/drill.yml, which deploy-hunter.sh gives on a drill's maybelle
 
   tasks:
+    - name: A drill's fence, before anything else
+      include_role:
+        name: drill-fence
+      vars:
+        drill_fence_private: 10.0.0.3
+      when: drill | bool
+
     - name: Ensure base directory exists
       file:
         path: "{{ base_dir }}"
@@ -175,6 +183,14 @@
     - name: Include mood-folders role (each Mood's folder as a gallery, folders.<domain>)
       include_role:
         name: mood-folders
+
+    - name: A drill's fence holds for the containers too
+      include_role:
+        name: drill-fence
+        tasks_from: containers
+      vars:
+        drill_fence_container: emergent-magent
+      when: drill | bool
 
     - name: Display deployment summary
       debug:

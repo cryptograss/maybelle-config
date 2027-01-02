@@ -13,12 +13,15 @@ Usage:
     ./deploy-hunter-remote.py --replay      # One-time: watcher re-ingests every
                                             # existing JSONL line (idempotent;
                                             # recovers lines an older watcher dropped)
+    ./deploy-hunter-remote.py --drill ADDRESS   # A drill's hunter, from the drill's maybelle at
+                                            # ADDRESS (RESTORE.md, "Rehearsing it")
 
 Prerequisites:
 - SSH access to maybelle from your laptop
 - Vault password in ANSIBLE_VAULT_PASSWORD or ANSIBLE_VAULT_PASSWORD_FILE
 """
 
+import re
 import subprocess
 import sys
 import os
@@ -56,9 +59,17 @@ def main():
     # Parse arguments
     fresh_host = '--fresh-host' in sys.argv
     replay = '--replay' in sys.argv
+    drill = None
+    if '--drill' in sys.argv:
+        drill = (sys.argv[sys.argv.index('--drill') + 1:] or [''])[0]
+        if not re.fullmatch(r'\d{1,3}(\.\d{1,3}){3}', drill):
+            sys.exit("--drill takes the drill's maybelle's IP address")
+        fresh_host = True
 
     print("=" * 60)
     print("DEPLOY HUNTER VIA MAYBELLE")
+    if drill:
+        print(f"(A DRILL - from the maybelle at {drill})")
     if fresh_host:
         print("(FRESH HOST - will reset SSH keys)")
     if replay:
@@ -96,7 +107,7 @@ def main():
     print("\nConnecting to maybelle...")
     print()
 
-    maybelle = 'root@maybelle.pickipedia.xyz'
+    maybelle = f"root@{drill or 'maybelle.pickipedia.xyz'}"
     deploy_script = '/mnt/persist/maybelle-config/maybelle/scripts/deploy-hunter.sh'
 
     # Pass flags through to the remote script
@@ -105,6 +116,9 @@ def main():
         script_args += ' --fresh-host'
     if replay:
         script_args += ' --replay'
+
+    if drill:  # only on a box chapter 1 marked as a drill's: the live maybelle has no such file
+        script_args = f'test -e /etc/cryptograss-drill && {script_args}'
 
     result = subprocess.run(
         ['ssh', '-t', *SSH_ALIVE, maybelle, script_args],

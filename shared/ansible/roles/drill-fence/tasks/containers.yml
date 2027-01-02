@@ -1,0 +1,8 @@
+---
+# Once the containers are up: the fence holds from inside one too. Needs drill_fence_container, with bash in it.
+- name: The fence holds, from inside {{ drill_fence_container }}
+  command:
+    argv: [docker, exec, "{{ drill_fence_container }}", bash, -c,
+           "! timeout 5 bash -c '</dev/tcp/{{ item }}/443' 2>/dev/null"]
+  loop: "{{ drill_fence_live | reject('search', ':') | list }}"
+  changed_when: false

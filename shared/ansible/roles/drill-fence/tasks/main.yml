@@ -1,0 +1,95 @@
+---
+# The fence round a drill's box (shared/ansible/drill.yml says what a drill is): an nftables table of its own,
+# first thing in the play, through which neither the box nor any container on it can open a connection to a live
+# server of ours, to NearlyFreeSpeech, or to the Storage Box. What a drill forgets to leave out then fails here
+# instead of reaching production. What tried is counted and logged:
+#   nft list table inet drill_fence        journalctl -k --grep drill-fence
+#
+# Needs: drill_fence_private, this server's own address on the drill's private network.
+#
+# A drill's private network is one of its own, with the live one's addresses (10.0.0.2 maybelle, 10.0.0.3
+# hunter), so every private address in this repository means the drill's box. Two servers can't hold one address
+# on one network: a box that is 10.0.0.2 itself can't be on the live maybelle's.
+
+- name: What a drill may not reach, by name
+  command: getent ahosts {{ item }}
+  loop: "{{ drill_fence_names }}"
+  register: drill_fence_found
+  changed_when: false
+  failed_when: false
+
+- name: What a drill may not reach, by address (the drill's own private addresses aside)
+  set_fact:
+    drill_fence_live: >-
+      {{ (drill_fence_addresses
+          + (drill_fence_found.results | map(attribute='stdout_lines') | flatten | map('split') | map('first') | list))
+         | reject('match', '^(10\.|127\.|::1$|fe80:|::ffff:)') | unique | sort }}
+
+- name: This is not a live server
+  assert:
+    that:
+      - (ansible_all_ipv4_addresses + ansible_all_ipv6_addresses) | intersect(drill_fence_live) | length == 0
+    fail_msg: >-
+      STOP: this box has a live server's address ({{ (ansible_all_ipv4_addresses + ansible_all_ipv6_addresses)
+      | intersect(drill_fence_live) | join(', ') }}). A drill never runs on one. Nothing was changed.
+
+- name: This box is on a private network of the drill's own
+  assert:
+    that:
+      - drill_fence_private in ansible_all_ipv4_addresses
+    fail_msg: >-
+      STOP: this box isn't {{ drill_fence_private }}. Make a new private network in Hetzner for the drill, never
+      the live one, and attach this server to it as {{ drill_fence_private }}. Nothing was changed.
+
+- name: nftables
+  apt:
+    name: nftables
+    state: present
+    update_cache: yes
+
+- name: The fence
+  template:
+    src: drill-fence.nft.j2
+    dest: /etc/drill-fence.nft
+    mode: '0644'
+
+- name: The fence, back before the network after a restart
+  copy:
+    dest: /etc/systemd/system/drill-fence.service
+    mode: '0644'
+    content: |
+      # From maybelle-config (shared/ansible/roles/drill-fence).
+      [Unit]
+      Description=Nothing on this drill box reaches a live cryptograss server
+      DefaultDependencies=no
+      Before=network-pre.target
+      Wants=network-pre.target
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/drill-fence.nft
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: The fence, up
+  systemd:
+    name: drill-fence
+    enabled: yes
+    state: restarted
+    daemon_reload: yes
+
+- name: The fence holds, from the box itself
+  shell: "! timeout 5 bash -c '</dev/tcp/{{ item[0] }}/{{ item[1] }}' 2>/dev/null"
+  args:
+    executable: /bin/bash
+  loop: "{{ drill_fence_live | reject('search', ':') | product([22, 443]) | list }}"
+  changed_when: false
+
+- name: This box is a drill's, for the deploy scripts (they tell magenta and PickiPedia nothing)
+  copy:
+    dest: /etc/cryptograss-drill
+    mode: '0644'
+    content: |
+      A drill: shared/ansible/drill.yml in maybelle-config. Throw this server away when it's done.

@@ -1,0 +1,34 @@
+#!/usr/sbin/nft -f
+# From maybelle-config (shared/ansible/roles/drill-fence). Its own table, so neither Docker nor ufw rewrites it;
+# ahead of theirs (priority -10), and what it rejects, nothing later accepts.
+table inet drill_fence
+delete table inet drill_fence
+table inet drill_fence {
+    set live4 {
+        type ipv4_addr
+        elements = { {{ drill_fence_live | reject('search', ':') | join(', ') }} }
+    }
+{% set live6 = drill_fence_live | select('search', ':') | list %}
+    set live6 {
+        type ipv6_addr
+{% if live6 %}
+        elements = { {{ live6 | join(', ') }} }
+{% endif %}
+    }
+    chain stop {
+        limit rate 30/minute log prefix "drill-fence: "
+        counter reject
+    }
+    # What the box itself sends
+    chain out {
+        type filter hook output priority -10; policy accept;
+        ip daddr @live4 jump stop
+        ip6 daddr @live6 jump stop
+    }
+    # What its containers send
+    chain through {
+        type filter hook forward priority -10; policy accept;
+        ip daddr @live4 jump stop
+        ip6 daddr @live6 jump stop
+    }
+}

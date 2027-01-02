@@ -21,6 +21,10 @@ KEY_FILE="${MEMORY_LANE_DEPLOY_KEY_FILE:-/root/.memory_lane_deploy_key}"
 URL="${MEMORY_LANE_URL:-https://memory-lane.maybelle.pickipedia.xyz}/api/deploys/"
 TRIES="${REPORT_TRIES:-1}"
 
+if [ -e "${DRILL_MARKER:-/etc/cryptograss-drill}" ]; then
+    echo "A drill: not telling the Moods"
+    exit 0
+fi
 if [ ! -r "$KEY_FILE" ]; then
     echo "⚠ No memory-lane deploy key; not telling the Moods"
     exit 0

@@ -73,6 +73,30 @@ def test_offsite_red_when_it_has_never_run(tmp_path):
     assert code == 1 and 'never run' in last
 
 
+# --- the NearlyFreeSpeech copy of magenta's dumps (backup-to-nfs.sh) ---
+
+def nfs(tmp_path, *lines):
+    """Its log's dates are `date`'s own."""
+    now = subprocess.run(['date'], capture_output=True, text=True).stdout.strip()
+    (tmp_path / 'log').write_text(''.join(f'{line}\n'.replace('NOW', now) for line in lines))
+    return stage('memory-lane offsite backup', '/var/log/nfs-backup.log', tmp_path)
+
+
+SENT = ('total size is 16,000,000  speedup is 1.00', 'NOW: Offsite backup sync successful')
+
+
+def test_nfs_green_when_it_may_delete_and_when_it_only_waits(tmp_path):
+    assert nfs(tmp_path, *SENT) == (0, 'OK')    # a log from before it said
+    assert nfs(tmp_path, 'NOW: deletion allowed', *SENT) == (0, 'OK')
+    assert nfs(tmp_path, 'NOW: deletion kept: 1 daily dumps here, and it takes 5 to delete any there', *SENT) == (0, 'OK')
+
+
+def test_nfs_red_while_what_is_here_looks_emptied(tmp_path):
+    code, last = nfs(tmp_path, 'NOW: deletion refused: the newest dump here (x, 9 bytes) is under half', *SENT)
+    assert code == 1 and "is magenta's memory whole?" in last
+    assert nfs(tmp_path, 'NOW: deletion refused: x', *SENT, 'NOW: deletion allowed', *SENT) == (0, 'OK')
+
+
 # --- vault password sweep: the stage ---
 
 def swept(tmp_path, *lines):

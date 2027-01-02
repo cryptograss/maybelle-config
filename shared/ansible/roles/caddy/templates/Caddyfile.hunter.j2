@@ -1,6 +1,12 @@
 # Auto-generated Caddyfile for Magenta multi-user environment
 
 {
+{% if drill | default(false) | bool %}
+    # A drill: the names still lead to the live servers, so no public certificate can be had for them here, and
+    # asking would only count against us. Caddy signs its own.
+    local_certs
+    skip_install_trust
+{% endif %}
     # Each Mood's previews (moods.caddy, below) get a certificate only when one
     # of their hostnames is first visited, and only for a hostname listed in
     # /etc/caddy/moods-ask: ten hostnames a Mood would pass Let's Encrypt's 50

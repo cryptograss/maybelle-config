@@ -1,0 +1,62 @@
+---
+# A drill: servers built from nothing beside the live ones, to prove we could (Cryptograss:Drill on PickiPedia;
+# RESTORE.md, "Rehearsing it"). Given to ansible-playbook as `-e @drill.yml`, whose word beats the vault's, by
+# maybelle-chapter-1.sh --drill and, on a box marked /etc/cryptograss-drill, by deploy-hunter.sh.
+#
+# Three things keep a drill off the live servers, each enough alone for most of what could go wrong:
+#   1. `drill` puts up the fence (roles/drill-fence) before anything else runs: nothing on the box, containers
+#      included, can connect to a live server of ours, or to NearlyFreeSpeech or the Storage Box.
+#   2. `drill` leaves out the crons that write outside the box (maybelle.yml, writes_outside).
+#   3. Below: every credential that writes somewhere the fence doesn't reach (GitHub, Discord, mail, phones), or
+#      that writes to PickiPedia, is empty.
+# A new secret in the playbooks is listed here or in KEPT, in maybelle/scripts/tests/test_drill.py, which fails until
+# it's in one of them.
+drill: true
+
+# GitHub: githouse fetches over https and forwards nothing; the emergents have no gh; recovery opens no issue.
+jenkins_github_ssh_key: ''
+magent_github_token: ''
+recovery_alert_github_token: ''
+memory_lane_github_webhook_secret: ''
+
+# PickiPedia's bots and its doors into magenta.
+PICKIPEDIA_BOT_PASSWORD: ''
+BLUERAILROAD_BOT_PASSWORD: ''
+connectome_walk_bot_password: ''
+pickipedia_todo_bot_password: ''
+re_pickipedia_bot_password: ''
+blu_pickipedia_bot_password: ''
+memory_lane_wiki_hook_secret: ''
+pickipedia_oauth_client_id: ''
+pickipedia_oauth_client_secret: ''
+pickipedia_upload_oauth_client_id: ''
+pickipedia_upload_oauth_client_secret: ''
+
+# The backups' far ends.
+nfs_ssh_key: ''
+offsite_restic_password: ''
+
+# What reaches people, or is paid for by use: Whirly's mail and texts, pushes to phones (a restored database
+# holds every subscribed phone), voices, Discord, email.
+magenta_whirly_fastmail_api_key: ''
+magenta_whirly_telnyx_api_key: ''
+magenta_whirly_telnyx_public_key: ''
+magenta_whirly_telnyx_number: ''
+memory_lane_webpush_vapid_key: ''
+elevenlabs_api_key: ''
+DISCORD_BOT_TOKEN: ''
+smtp_user: ''
+smtp_password: ''
+
+# Pins and uploads.
+pinata_jwt: ''
+delivery_kid_api_key: ''
+delivery_kid_upload_key: ''
+
+# What the live magenta would take as said by a live server.
+memory_lane_deploy_key: ''
+memory_lane_alarm_key: ''
+memory_lane_access_key: ''
+
+# Jenkins' own .env, whole, from the vault: nothing in this repository says what's in it, so a drill does without.
+maybelle_env: ''

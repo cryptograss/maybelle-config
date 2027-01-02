@@ -104,6 +104,15 @@ mirror at `/mnt/persist/magenta/media/`, and run chapter 1. When the playbook fi
 it lists the dumps there and asks which to restore (`maybelle/ansible/maybelle.yml`, "Restore from backup if
 database is empty"), and puts a `.nomedia.dump` back through `restore-memory.py`.
 
+Both copies bring a dump back in, or from, `backups/daily/`, and the playbook looks only in `backups/`: **copy it up
+one, with its `.media.csv`, and leave the one in `daily/`**. Copied with plain `cp`, not moved and not `cp -p`:
+`backups/` is trimmed of anything dated over 12 hours ago at the next odd hour, and the media mirror of whatever no
+list left there names.
+
+```bash
+cd /mnt/persist/magenta/backups && cp "$(ls -t daily/*.dump | head -1)" . && cp "$(ls -t daily/*.media.csv | head -1)" .
+```
+
 By hand, into an empty database (a fresh one, or one memory-lane's migrations have just made, with no messages
 yet), a `.nomedia.dump`, as root on maybelle:
 
@@ -151,5 +160,60 @@ branches with commits on no remote) and a `<worktree>.patch` of uncommitted edit
 any (`hunter/ansible/roles/housekeeping/files/vcs-unpushed.py`); `manifest.json` lists them. In a clone of that
 repository, `git fetch <path>/branches.bundle 'refs/heads/*:refs/remotes/hunter-vcs/*'` brings the branches back, and `git apply` the patch.
 
-**DNS.** Not in code. New servers mean new addresses, typed in by hand: cryptograss.live and justinholmes.com
-at NearlyFreeSpeech, pickipedia.xyz at Namecheap.
+**DNS.** Not in code. New servers mean new addresses, typed in by hand: pickipedia.xyz at Namecheap (maybelle,
+magenta, hunter and delivery-kid are all names under it, since cryptograss.live lapsed on 13 Dec 2026), and
+justinholmes.com at NearlyFreeSpeech.
+
+**NearlyFreeSpeech afterwards.** Nothing to do. `backup-to-nfs.sh` sends the new maybelle's dumps there from its first
+night, and deletes none until five are here and the newest is at least half the size of the biggest there. If it says
+`deletion refused` (cron-health goes red), what's here looks emptied: look at magenta before anything else.
+
+## Rehearsing it
+
+A drill builds a second maybelle and a second hunter from nothing, beside the live ones, from the real backups. What
+keeps it off the live servers is in `shared/ansible/drill.yml`: a fence on each box that nothing on it can connect
+through to a live server, no cron that writes outside, and empty credentials for GitHub, PickiPedia's bots, mail,
+texts, pushes and pins. It doesn't rehearse PickiPedia's own server or delivery-kid: `import-pickipedia.sh` names the
+live wiki's address, and the fence stops it.
+
+**The servers**, in Hetzner's console:
+
+1. A **new private network**, `10.0.0.0/24`, for the drill alone. Never the live one: the addresses are the same on
+   purpose, so that every private address in this repository means the drill's own box.
+2. A server for maybelle, Ubuntu 24.04, attached to it as `10.0.0.2`, with your SSH key; and a new volume, ext4,
+   attached and mounted automatically. Its number is in its name under `/mnt` (`HC_Volume_<number>`).
+3. A server for hunter, Ubuntu 24.04, attached as `10.0.0.3`, with your SSH key and maybelle's (the public half of
+   `hunter_root_ssh_key`: `vault hunter_root_ssh_key | base64 -d > k && chmod 600 k && ssh-keygen -y -f k; rm k`).
+
+**maybelle.** From the laptop, where `IP` is its public address and `VOL` the volume's number:
+
+```bash
+./maybelle/scripts/maybelle-chapter-0.sh --drill $IP
+# ~/.offsite-pw and ~/.ssh/cryptograss-root: see "The offsite restic repository"
+scp ~/.offsite-pw ~/.ssh/cryptograss-root root@$IP:/root/
+ssh root@$IP
+```
+
+On it, before chapter 1, since the fence then shuts the backups' box away too. `--no-lock`, so reading the live
+repository writes nothing there:
+
+```bash
+VOL=<number>; V=/mnt/HC_Volume_$VOL; mountpoint $V && ln -s $V /mnt/persist
+apt-get update && apt-get install -y restic
+DK=root@delivery-kid.pickipedia.xyz
+restic -r sftp:$DK:/mnt/storage-box/offsite/restic --password-file ~/.offsite-pw --no-lock \
+  -o sftp.command="ssh -i $HOME/cryptograss-root -o StrictHostKeyChecking=accept-new $DK -s sftp" \
+  restore latest --host maybelle --target $V/restore
+mv $V/restore/mnt/persist/* $V/ && rm ~/.offsite-pw ~/cryptograss-root
+# then the dump, up one: "magenta database", above
+```
+
+Then, from the laptop, `./maybelle/scripts/maybelle-chapter-1.sh --drill $IP --volume $VOL`. It restores githouse's
+repositories too, so it runs the `production` they held at the last 05:00 UTC.
+
+**hunter**, once that's done: `./maybelle/scripts/deploy-hunter-remote.py --drill $IP` (maybelle's address, not hunter's).
+
+**What tried to get out**, on either box: `nft list table inet drill_fence` counts it, `journalctl -k --grep drill-fence`
+says where it was going. Each is something a real cold start would have done to a live server.
+
+**Afterwards**, delete both servers, the volume and the network: they hold the real memory, Whirly's mail with it.

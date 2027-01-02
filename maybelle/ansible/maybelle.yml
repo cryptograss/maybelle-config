@@ -18,6 +18,10 @@
     github_repo_url: "https://github.com/cryptograss/justinholmes.com" # TODO: make this dynamic?  Certainly it will change with the repo rename.
     jenkins_home: "/var/jenkins_home"
     caddy_config_type: "maybelle"  # Use maybelle-specific Caddyfile template
+    # A drill (shared/ansible/drill.yml, given by maybelle-chapter-1.sh --drill): a maybelle built beside the live
+    # one. It leaves out every cron here that writes outside the box; each says so with writes_outside.
+    drill: false
+    writes_outside: "{{ 'absent' if drill | bool else 'present' }}"
     # githouse, our canonical copies of the repositories (shared/ansible/roles/githouse;
     # Cryptograss:Moods/ramp/Plan, section 3). Reached by hunter's containers on the
     # private network, and by people on the public address too (githouse_public, below).
@@ -65,6 +69,13 @@
     githouse_device_signer_key: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEZ0e+DFH+grTrRBkYlzIsAnnZ369/li+OWBVBimZiPj memory-lane-merge"
 
   pre_tasks:
+    - name: A drill's fence, before anything else
+      include_role:
+        name: drill-fence
+      vars:
+        drill_fence_private: "{{ githouse_bind }}"
+      when: drill | bool
+
     - name: Install community.docker collection
       command: ansible-galaxy collection install community.docker
       changed_when: false
@@ -89,7 +100,7 @@
     # console grows the block device only; this makes the extra space usable, online, at
     # the next deploy, so nobody runs resize2fs by hand. A no-op when it already fills it.
     - name: Find the persistent volume's filesystem
-      command: findmnt -n -o SOURCE,FSTYPE --target /mnt/HC_Volume_104062902
+      shell: findmnt -n -o SOURCE,FSTYPE --target "$(readlink -f /mnt/persist)"   # chapter 1's link, whichever volume
       register: persist_fs
       changed_when: false
 
@@ -795,11 +806,13 @@
     - name: Add hunter to known_hosts
       ansible.builtin.shell:
         cmd: "ssh-keyscan -H hunter.pickipedia.xyz >> /root/.ssh/known_hosts"
+      failed_when: false   # a neighbour that's down doesn't stop maybelle being rebuilt
 
     - name: Add delivery-kid to root known_hosts
       ansible.builtin.shell:
         cmd: "ssh-keyscan -H delivery-kid.pickipedia.xyz >> /root/.ssh/known_hosts"
       changed_when: false
+      failed_when: false   # a neighbour that's down doesn't stop maybelle being rebuilt
 
     - name: Ensure that known_hosts is present
       ansible.builtin.file:
@@ -813,6 +826,7 @@
     - name: Add current NFS host key to root known_hosts
       ansible.builtin.shell:
         cmd: "ssh-keyscan -H ssh.nyc1.nearlyfreespeech.net >> /root/.ssh/known_hosts 2>/dev/null"
+      failed_when: false
     - name: Add known_hosts entry for github.com
       ansible.builtin.shell:
         cmd: "ssh-keyscan -H github.com >> /var/jenkins_home/.ssh/known_hosts"
@@ -820,6 +834,7 @@
     - name: Add hunter to jenkins user known_hosts
       ansible.builtin.shell:
         cmd: "ssh-keyscan -H hunter.pickipedia.xyz >> /var/jenkins_home/.ssh/known_hosts"
+      failed_when: false
 
     - name: Fix ownership of jenkins known_hosts
       file:
@@ -870,6 +885,7 @@
     - name: Cronjob to deploy production builds to NFS
       ansible.builtin.cron:
         name: "deploy to nfs"
+        state: "{{ writes_outside }}"
         job: "/usr/local/bin/deploy-to-nfs.sh"
         minute: "*/2"
 
@@ -956,6 +972,7 @@
     - name: Cronjob to deploy PickiPedia production builds to VPS
       ansible.builtin.cron:
         name: "deploy pickipedia to vps"
+        state: "{{ writes_outside }}"
         job: "/usr/local/bin/deploy-pickipedia-to-vps.sh"
         minute: "*/2"
 
@@ -1106,6 +1123,7 @@
     - name: Cronjob for delivery-kid audit (every 30 minutes)
       ansible.builtin.cron:
         name: "delivery-kid audit"
+        state: "{{ writes_outside }}"
         job: "/usr/local/bin/run-delivery-kid-audit.sh"
         minute: "0,30"
 
@@ -1960,6 +1978,7 @@
     - name: Schedule agents' due tasks
       ansible.builtin.cron:
         name: "memory-lane run due tasks"
+        state: "{{ writes_outside }}"
         minute: "*"
         job: "flock -n /tmp/run-due-tasks.lock timeout 5m docker exec memory-lane timeout 4m python manage.py run_due_tasks >> /var/log/memory-lane-tasks.log 2>&1"
 
@@ -1996,42 +2015,17 @@
         name: "postgres daily backup"
         state: absent
 
+    # Mirrors daily/ and the media to NearlyFreeSpeech; the script says when it may delete there.
     - name: Create offsite backup script
       copy:
+        src: "{{ playbook_dir }}/../scripts/backup-to-nfs.sh"
         dest: /usr/local/bin/backup-to-nfs.sh
         mode: '0750'
-        content: |
-          #!/bin/bash
-          # Sync daily backups to NearlyFreeSpeech for offsite storage
-          LOG_FILE="/var/log/nfs-backup.log"
-          BACKUP_DIR="/mnt/persist/magenta/backups/daily"
-          NFS_TARGET="jmyles_justinholmescom@ssh.nyc1.nearlyfreespeech.net:/home/private/backups/"
-
-          echo "$(date): Starting offsite backup sync" >> "$LOG_FILE"
-
-          # A .nomedia.dump in daily/ restores only with the media mirror, so the mirror goes too, beside it:
-          # what this copy can restore stays what it was before the media left the dumps (12 Dec 2026). Without
-          # -v, so the "total size is" line cron-health reads stays daily/'s.
-          MEDIA_DIR="/mnt/persist/magenta/media"
-          MEDIA_TARGET="jmyles_justinholmescom@ssh.nyc1.nearlyfreespeech.net:/home/private/backups-media/"
-
-          if rsync -avz --delete \
-              -e "ssh -i /root/.ssh/id_ed25519_nfs -o StrictHostKeyChecking=no" \
-              "$BACKUP_DIR"/ \
-              "$NFS_TARGET" >> "$LOG_FILE" 2>&1 \
-             && { [ ! -d "$MEDIA_DIR" ] || rsync -az --delete \
-              -e "ssh -i /root/.ssh/id_ed25519_nfs -o StrictHostKeyChecking=no" \
-              "$MEDIA_DIR"/ \
-              "$MEDIA_TARGET" >> "$LOG_FILE" 2>&1; }; then
-              echo "$(date): Offsite backup sync successful" >> "$LOG_FILE"
-          else
-              echo "$(date): Offsite backup sync FAILED" >> "$LOG_FILE"
-              exit 1
-          fi
 
     - name: Schedule daily offsite backup sync
       ansible.builtin.cron:
         name: "offsite backup to nfs"
+        state: "{{ writes_outside }}"
         hour: "4"
         minute: "0"
         job: "/usr/local/bin/backup-to-nfs.sh"
@@ -2067,6 +2061,7 @@
     - name: Schedule daily pickipedia backup
       ansible.builtin.cron:
         name: "pickipedia backup from vps"
+        state: "{{ writes_outside }}"
         hour: "3"
         minute: "30"
         job: "/usr/local/bin/backup-pickipedia.sh"
@@ -2110,6 +2105,7 @@
     - name: Schedule the offsite backup
       ansible.builtin.cron:
         name: "offsite backup"
+        state: "{{ writes_outside }}"
         hour: "5"
         minute: "0"
         job: "flock -n /tmp/offsite-backup.lock timeout 6h /usr/local/bin/offsite-backup.sh"
@@ -2493,6 +2489,14 @@
           {% endif %}
 
     # IPFS/Pinning service removed - now handled by delivery-kid
+
+    - name: A drill's fence holds for the containers too
+      include_role:
+        name: drill-fence
+        tasks_from: containers
+      vars:
+        drill_fence_container: jenkins
+      when: drill | bool
 
     # Last, once every container runs its new image: what they ran until now is untagged and unused.
     - name: Remove the images this deploy replaced

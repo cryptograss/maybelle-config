@@ -1,0 +1,19 @@
+---
+# The live servers, by name and by the addresses they had on 2 Jan 2027: a name that has moved and one that
+# doesn't resolve are both still fenced off. On a drill's maybelle, hunter's name is pinned to the drill's own.
+drill_fence_names:
+  - maybelle.pickipedia.xyz
+  - magenta.pickipedia.xyz
+  - hunter.pickipedia.xyz
+  - pickipedia.xyz
+  - delivery-kid.pickipedia.xyz
+  - ssh.nyc1.nearlyfreespeech.net
+  - u554727.your-storagebox.de
+drill_fence_addresses:
+  - 5.78.110.78             # maybelle, and magenta on it
+  - 5.78.83.4               # hunter
+  - 5.78.112.39             # PickiPedia
+  - 2a01:4ff:1f0:9ea2::1
+  - 46.62.220.103           # delivery-kid
+  - 204.13.88.49            # NearlyFreeSpeech's ssh
+  - 204.13.88.50

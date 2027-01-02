@@ -19,6 +19,9 @@
 #
 # Options:
 #   --rebuild    Force rebuild of docker images (no cache)
+#   --drill ADDRESS --volume ID
+#                A drill (RESTORE.md, "Rehearsing it"): a new server at that IP address, with that Hetzner volume,
+#                not the live maybelle and its own. shared/ansible/drill.yml says what a drill leaves out.
 #   --ssh        Attach via TCP ssh instead of mosh (mosh also falls back to ssh automatically if UDP is blocked)
 
 set -e
@@ -26,6 +29,8 @@ set -e
 # Parse command line arguments
 REBUILD_IMAGES=""
 USE_SSH=""
+DRILL=""
+DRILL_VOLUME=""
 while [[ $# -gt 0 ]]; do
     case $1 in
         --rebuild)
@@ -36,9 +41,19 @@ while [[ $# -gt 0 ]]; do
             USE_SSH="true"
             shift
             ;;
+        --drill)
+            DRILL="${2:-}"
+            [[ "$DRILL" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || { echo "--drill takes the new server's IP address"; exit 1; }
+            shift 2
+            ;;
+        --volume)
+            DRILL_VOLUME="${2:-}"
+            [[ "$DRILL_VOLUME" =~ ^[0-9]+$ ]] || { echo "--volume takes the new volume's number, from Hetzner's console"; exit 1; }
+            shift 2
+            ;;
         *)
             echo "Unknown option: $1"
-            echo "Usage: $0 [--rebuild] [--ssh]"
+            echo "Usage: $0 [--rebuild] [--ssh] [--drill ADDRESS --volume ID]"
             exit 1
             ;;
     esac
@@ -58,6 +73,23 @@ HOST=$(get_config host)
 USER=$(get_config user)
 VAULT_PASSWORD_FILE=$(get_config vault_password_file)
 
+if [ -n "$DRILL" ] || [ -n "$DRILL_VOLUME" ]; then
+    if [ -z "$DRILL" ] || [ -z "$DRILL_VOLUME" ]; then
+        echo "A drill takes both: --drill ADDRESS --volume ID"
+        exit 1
+    fi
+    if [ "$DRILL_VOLUME" = "$VOLUME_ID" ]; then
+        echo "ERROR: $VOLUME_ID is the live maybelle's volume. A drill has one of its own."
+        exit 1
+    fi
+    if python3 -c 'import socket, sys; sys.exit(sys.argv[2] not in {a[4][0] for a in socket.getaddrinfo(sys.argv[1], 22)})' "$HOST" "$DRILL" 2>/dev/null; then
+        echo "ERROR: $DRILL is $HOST, the live maybelle. A drill has a server of its own."
+        exit 1
+    fi
+    HOST="$DRILL"
+    VOLUME_ID="$DRILL_VOLUME"
+fi
+
 # Who's deploying, for the Moods and the deploy log: DEPLOY_USER if set, else
 # this laptop's login (USER above is the SSH user). Letters, digits, . _ - only.
 DEPLOY_BY=$(printf '%s' "${DEPLOY_USER:-$(id -un)}" | tr -cd 'A-Za-z0-9._-' | cut -c1-40)
@@ -68,7 +100,7 @@ SESSION_NAME="chapter-1"
 
 VOLUME_DEVICE="/dev/disk/by-id/scsi-0HC_Volume_${VOLUME_ID}"
 
-echo "=== Maybelle Chapter 1 ==="
+echo "=== Maybelle Chapter 1${DRILL:+ (A DRILL)} ==="
 echo "Host: ${USER}@${HOST}"
 echo "Volume: ${HETZNER_VOLUME_PATH} -> ${MOUNT_POINT}"
 echo ""
@@ -181,6 +213,23 @@ trap 'cleanup_secrets; rm -f /tmp/chapter-1-script.sh' EXIT
 # the stderr it still has, and the message escapes anyway.
 trap 'cleanup_secrets; echo ""; echo "ERROR: Script failed at line $LINENO. Press enter to exit."; read -r _ 2>/dev/null </dev/tty || true' ERR
 
+# A drill's box is marked before anything runs, and stays one. A box with Jenkins on it and no mark is a live one.
+DRILL="__DRILL__"
+MARKER=/etc/cryptograss-drill
+refuse() {
+    cleanup_secrets
+    echo "ERROR: $1"
+    echo "Press enter to exit."
+    read -r _ 2>/dev/null </dev/tty || true
+    exit 1
+}
+if [ -n "$DRILL" ]; then
+    [ -e "$MARKER" ] || [ ! -d /var/jenkins_home ] || refuse "this server already runs Jenkins and isn't a drill's. Nothing was changed."
+    echo "A drill: shared/ansible/drill.yml in maybelle-config. Throw this server away when it's done." > "$MARKER"
+elif [ -e "$MARKER" ]; then
+    refuse "this server is a drill's ($MARKER), and this isn't a drill: run it with --drill and --volume."
+fi
+
 # Mount volume if not already mounted
 echo "Checking Hetzner volume..."
 mkdir -p "$HETZNER_VOLUME_PATH"
@@ -246,6 +295,10 @@ if [ -n "$REBUILD_IMAGES" ]; then
     echo "Will rebuild docker images (--no-cache) during ansible run"
     EXTRA_VARS="-e rebuild_images=true"
 fi
+if [ -n "$DRILL" ]; then
+    echo "A DRILL: fenced off from the live servers, and nothing leaves this box"
+    EXTRA_VARS="$EXTRA_VARS -e @$REPO_DIR/shared/ansible/drill.yml"
+fi
 
 LOG_FILE="/tmp/ansible-deploy-$(date +%Y%m%d-%H%M%S).log"
 install -m 600 /dev/null "$LOG_FILE"
@@ -295,6 +348,7 @@ REMOTE_SCRIPT="${REMOTE_SCRIPT//__VAULT_PASSWORD_FILE__/$VAULT_PASSWORD_FILE}"
 REMOTE_SCRIPT="${REMOTE_SCRIPT//__VOLUME_DEVICE__/$VOLUME_DEVICE}"
 REMOTE_SCRIPT="${REMOTE_SCRIPT//__REBUILD_IMAGES__/$REBUILD_IMAGES}"
 REMOTE_SCRIPT="${REMOTE_SCRIPT//__DEPLOY_BY__/$DEPLOY_BY}"
+REMOTE_SCRIPT="${REMOTE_SCRIPT//__DRILL__/$DRILL}"
 
 # Upload script and start the tmux session detached over TCP ssh first so its EXIT trap owns
 # .vault-password and /tmp/scrubber-secrets.json before mosh even attempts UDP.

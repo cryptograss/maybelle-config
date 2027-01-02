@@ -110,8 +110,8 @@ A blob leaves the mirror when no kept `.media.csv` names it any more, so somethi
 ### The NearlyFreeSpeech mirror (magenta database only)
 - **Schedule**: 04:00 daily
 - **Destination**: NearlyFreeSpeech `/home/private/backups/`
-- **Retention**: a mirror of `daily/` (`rsync --delete`), so the same 7 days
-- **Script**: `/usr/local/bin/backup-to-nfs.sh`
+- **Retention**: a mirror of `daily/`, so the same 7 days, as long as what's here could stand in for what's there: with fewer than five dumps here, or the newest under half the size of the biggest there, or half the media gone, it sends and deletes nothing. The last two turn `cron-health` red
+- **Script**: `maybelle/scripts/backup-to-nfs.sh`, installed as `/usr/local/bin/backup-to-nfs.sh`
 - **Log**: `/var/log/nfs-backup.log`
 
 The live database and every local copy are on the same volume (`/mnt/persist`), so the offsite copy is the only one that survives losing it.

@@ -384,6 +384,9 @@ def main():
                                                           'its vault password as it ends: maybelle)')
     parser.add_argument('--dry-run', action='store_true', help='print the page instead of posting it')
     args = parser.parse_args()
+    if os.path.exists(os.environ.get('DRILL_MARKER', '/etc/cryptograss-drill')):  # shared/ansible/drill.yml
+        print('A drill: its deploy log stays on this box')
+        return 0
     try:
         post(args)
     except Exception as e:

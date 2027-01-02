@@ -7,7 +7,9 @@
 #   - Installs mosh and tmux
 #
 # Usage:
-#   ./maybelle/scripts/maybelle-chapter-0.sh
+#   ./maybelle/scripts/maybelle-chapter-0.sh [--drill ADDRESS]
+#
+# --drill ADDRESS: a drill's new server, at that IP address, not the live maybelle (RESTORE.md, "Rehearsing it")
 
 set -e
 
@@ -20,6 +22,9 @@ get_config() {
 }
 
 HOST=$(get_config host)
+if [ "${1:-}" = "--drill" ]; then
+    HOST="${2:?--drill takes an IP address, the new server}"
+fi
 USER=$(get_config user)
 
 echo "=== Maybelle Chapter 0 ==="
