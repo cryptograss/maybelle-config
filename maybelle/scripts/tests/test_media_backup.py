@@ -2,7 +2,10 @@
 
 No Postgres here: a fake `docker` on PATH answers the queries these make, from a table kept in a JSON file.
 The whole thing, against a real Postgres 16 and memory-lane's real schema, was rehearsed by hand before the
-merge was asked for (the branch's commit message says how it went).
+merge was asked for (the branch's commit message says how it went). So was the mark of an unfinished restore,
+against a real Postgres 18, with the restore cut off nine ways (re, 2 Jan 2027): a fake can't be killed under
+a restore, so what is tested here is what the script asks for, and in which order. That rehearsal is kept in
+rehearsal/, beside this file, to be run by hand: Jenkins has no Postgres to run it on.
 """
 
 import hashlib
@@ -25,15 +28,24 @@ import json, os, re, sys
 state = json.load(open(os.environ['FAKE_TABLE']))
 args = sys.argv[1:]
 with open(os.environ['FAKE_TABLE'] + '.calls', 'a') as log:
-    log.write(' '.join(args)[:300] + '\n')
+    log.write(' '.join(args)[:700] + '\n')
 if 'pg_dump' in args:
     sys.stdout.write('DUMP ' + ' '.join(args)); sys.exit(state.get('dump_rc', 0))
 if 'pg_restore' in args:
-    sys.stdin.buffer.read(); sys.exit(state.get('restore_rc', {}).get(args[-1], 0))
+    sys.stdin.buffer.read()
+    if args[-1] == '-l' and state.get('dump_marked'):  # a dump taken while a restore was under way
+        print('215; 1259 16389 TABLE public restore_memory_unfinished magent')
+    sys.exit(state.get('restore_rc', {}).get(args[-1], 0))
 sql = args[-1]
 if 'restoring' in state:  # restore-memory.py's own questions
-    answers = [('information_schema.tables', state['restoring']['tables']), ('+ (SELECT count(*) FROM media)', state['restoring']['held']),
-               ('DROP SCHEMA', ''), ('pg_constraint', ''), ('ANALYZE', ''), ('<> sha256', 0),
+    if 'DROP SCHEMA' in sql:  # drops: how many of them Postgres is still there for
+        asked = open(os.environ['FAKE_TABLE'] + '.calls').read().count('DROP SCHEMA')
+        if asked > state['restoring'].get('drops', 99):
+            sys.stderr.write('psql: error: FATAL:  the database system is in recovery mode' + chr(10)); sys.exit(2)
+    answers = [("to_regclass('public.restore_memory_unfinished')", 't' if state['restoring'].get('marked') else 'f'),
+               ("to_regclass('public.conversations_message')", 't'),
+               ('information_schema.tables', state['restoring']['tables']), ('+ (SELECT count(*) FROM media)', state['restoring']['held']),
+               ('DROP SCHEMA', ''), ('DROP TABLE', ''), ('pg_constraint', ''), ('ANALYZE', ''), ('<> sha256', 0),
                ('count(*) FROM media', len(state['rows'])), ('FROM conversations_message', 500)]
     for asked, said in answers:
         if asked in sql:
@@ -189,33 +201,101 @@ def test_restore_stops_on_a_bad_blob_before_touching_the_database(world):
     assert done.returncode == 1 and 'no blob for media' in done.stdout
 
 
-def restoring(world, tables, held=0, **state):
-    world.state.update(restoring={'tables': tables, 'held': held}, **state)
+MARK = 'restore_memory_unfinished'
+FILL = ['--section=pre-data', '--section=post-data', '--disable-triggers']
+
+
+def did(world):
+    """What was done to the database, in order: the drops (with the mark made, or without), the mark taken
+    off, each pg_restore by its last word, and 'held?' where it was asked what the database holds."""
+    out = []
+    for c in Path(str(world.table) + '.calls').read_text().splitlines():
+        if 'DROP SCHEMA' in c:
+            out.append('drop+mark' if f'CREATE TABLE public.{MARK}' in c else 'drop')
+        elif f'DROP TABLE public.{MARK}' in c:
+            out.append('unmark')
+        elif 'pg_restore' in c:
+            out.append(c.split()[-1])
+        elif '+ (SELECT count(*) FROM media)' in c:
+            out.append('held?')
+    return out
+
+
+def restoring(world, tables, held=0, marked=False, drops=99, args=None, **state):
+    world.state.update(restoring={'tables': tables, 'held': held, 'marked': marked, 'drops': drops}, **state)
     world.save()
     whole = world.tmp / 'm_1.dump'
     whole.write_bytes(b'dump')
-    done = world.run(RESTORE, '--dump', str(whole))
-    asked = Path(str(world.table) + '.calls').read_text().splitlines()
-    return done, ['drop' if 'DROP SCHEMA' in c else c.split()[-1] for c in asked if 'DROP SCHEMA' in c or 'pg_restore' in c]
+    done = world.run(RESTORE, *(args or ['--dump', str(whole)]))
+    return done, did(world)
 
 
 def test_tables_made_by_migrating_go_before_the_dumps_own_come_in(world):
     done, did = restoring(world, tables=70)
     assert done.returncode == 0, done.stdout + done.stderr
-    assert did == ['drop', '--section=pre-data', '--section=post-data', '--disable-triggers']
+    # the mark goes in with the drop, in one psql -c, and comes off after everything else
+    assert did == ['-l', 'held?', 'drop+mark', *FILL, 'unmark']
     assert 'done: 500 messages, 3 media rows' in done.stdout
 
 
 def test_a_database_with_any_of_the_record_in_it_is_never_dropped(world):
     done, did = restoring(world, tables=70, held=1)
     assert done.returncode == 1 and 'already holds 1 messages' in done.stdout
-    assert did == []
+    assert did == ['-l', 'held?']
 
 
 def test_a_restore_that_fails_partway_leaves_nothing_for_the_next_deploy_to_take_as_whole(world):
     done, did = restoring(world, tables=70, restore_rc={'--disable-triggers': 1})
     assert done.returncode == 1 and 'pg_restore failed' in done.stdout
-    assert did == ['drop', '--section=pre-data', '--section=post-data', '--disable-triggers', 'drop']
+    assert did == ['-l', 'held?', 'drop+mark', *FILL, 'drop']
+    assert 'left with no tables' in done.stdout
+
+
+def test_a_drop_that_cannot_be_done_is_not_called_done(world):
+    """Postgres is what failed: the first drop went through, the data didn't, and the drop after it can't."""
+    done, did = restoring(world, tables=70, drops=1, restore_rc={'--disable-triggers': 1})
+    assert done.returncode == 1
+    assert did == ['-l', 'held?', 'drop+mark', *FILL, 'drop']           # asked for, and refused
+    assert 'could NOT be dropped' in done.stdout and 'recovery mode' in done.stdout
+    assert 'left with no tables' not in done.stdout
+    assert 'STOPPED: pg_restore failed' in done.stdout                   # what stopped the restore is still said
+    assert 'the next deploy stops on it' in done.stdout and '--clear-unfinished' in done.stdout
+
+
+def test_a_restore_into_what_a_cut_off_restore_left_is_refused_and_drops_nothing(world):
+    done, did = restoring(world, tables=71, held=60000, marked=True)
+    assert done.returncode == 1
+    assert did == ['-l']                                                 # nothing dropped, nothing put in
+    assert 'was cut off before it finished' in done.stdout and '(500 messages)' in done.stdout
+    assert '--clear-unfinished' in done.stdout
+
+
+def test_unfinished_says_whether_a_cut_off_restore_is_here_and_touches_nothing(world):
+    done, did = restoring(world, tables=71, held=60000, marked=True, args=['--unfinished'])
+    assert done.returncode == 3, done.stdout + done.stderr               # chapter 1 stops on 3
+    assert did == [] and '(500 messages)' in done.stdout and '--clear-unfinished' in done.stdout
+    Path(str(world.table) + '.calls').unlink()
+    done, did = restoring(world, tables=70, held=60000, args=['--unfinished'])
+    assert done.returncode == 0 and did == [] and 'no restore was cut off here' in done.stdout
+
+
+def test_clear_unfinished_drops_what_a_cut_off_restore_left(world):
+    done, did = restoring(world, tables=71, held=60000, marked=True, args=['--clear-unfinished'])
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert did == ['drop']                                               # no mark made: nothing is going in
+    assert 'What it left (500 messages) is dropped' in done.stdout
+
+
+def test_clear_unfinished_leaves_a_database_with_no_mark_alone(world):
+    done, did = restoring(world, tables=70, held=60000, args=['--clear-unfinished'])
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert did == [] and 'nothing to clear' in done.stdout
+
+
+def test_a_dump_of_an_unfinished_restore_is_refused_before_anything_is_dropped(world):
+    done, did = restoring(world, tables=70, dump_marked=True)
+    assert done.returncode == 1 and 'whose restore never finished' in done.stdout
+    assert did == ['-l']
 
 
 def test_restore_refuses_a_dump_without_its_list_and_a_list_with_a_whole_dump(world):

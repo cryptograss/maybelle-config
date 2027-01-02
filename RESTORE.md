@@ -112,6 +112,20 @@ goes through `tee`), so the line above it says the same. It puts either kind of 
 through `restore-memory.py`, runs memory-lane's migrations for whatever the code has added since the dump, counts
 the messages, and goes on only if there are some.
 
+**If the restore is cut off, drop what it left, then run chapter 1 again.** A restore that is killed, loses its
+terminal, or has Postgres restart or fill its disk under it can leave every message in the database and no
+picture: on a scratch Postgres, 2 Jan 2027, four ways of cutting it off each did. That is not a memory, and the
+count above would take it for one. So `restore-memory.py` puts a mark in the database (a table,
+`restore_memory_unfinished`) in the same transaction that empties it, and takes it out only when the restore is
+whole. Chapter 1 looks for the mark before its migrations ("Was a restore of the memory cut off?") and stops
+there if it finds it, saying how many messages are under it. Nothing drops them unasked. As root on maybelle:
+
+```bash
+python3 /usr/local/bin/restore-memory.py --clear-unfinished    # drops the database's tables only if the mark is there
+```
+
+Then chapter 1 again: it finds no messages and asks which dump. Not tried on maybelle or in a rebuild.
+
 **An empty memory stops the deploy.** With no messages and no dump in those folders, with any answer that is
 not a number on the list, or with a restore that brings back no messages, chapter 1 ends at that step and says
 why. Further down, the playbook installs the crons that dump the database and send the dumps offsite; on an empty
@@ -130,28 +144,41 @@ yet), either kind of dump, as root on maybelle; then memory-lane's migrations, s
 
 ```bash
 python3 /usr/local/bin/restore-memory.py --dump /mnt/persist/magenta/backups/magenta_memory_<block>.nomedia.dump
-docker exec memory-lane python manage.py migrate --noinput
 #   --rows <file>   if the .media.csv isn't beside the dump;   --media <dir>   if the mirror isn't at its usual place
+docker exec memory-lane python manage.py migrate --noinput
 ```
 
 It reads every blob the list names against its name before it writes anything, so a missing or damaged one
 stops it at the start. Then it drops the empty tables migrating made, loads the dump's own schema, the data with
 triggers off, and the media rows with their bytes, and checks every foreign key in the database. If any of that
-fails it drops what it put in, so a half-restored memory is never taken for a whole one; if it's killed outright
-it can't, so drop the database and start again. It ends `done: <n> messages, <n> media rows,
+fails it drops what it put in, and says so. When it can't (it was killed, or Postgres is what failed), it says
+that instead where it still can, and what had gone in stays under the mark described above. A restore into a
+marked database is refused, as one into a database with a message or a picture in it is; `restore-memory.py
+--clear-unfinished` is the one thing that drops it, and it drops nothing that has no mark. A dump taken from a
+marked database is refused too. It ends `done: <n> messages, <n> media rows,
 every blob checked, every foreign key whole`, or `STOPPED:` and why. A picture taken back between the dump and
 its list is left out, and what pointed at it goes as memory-lane would have sent it (said in the output).
 `restore-memory.py` is also `maybelle/scripts/restore-memory.py` here, for a machine that isn't maybelle: it
 needs Python 3, `docker`, and the Postgres container's name (`--container`, default `magenta-postgres`).
 
-**Whirly's database** (`magenta_whirly`, booking). Nothing restores it on its own yet. By hand, into an empty
-`magenta_whirly` with no tables (chapter 1 migrates it, so drop and create it first):
+**Whirly's database** (`magenta_whirly`, booking). Nothing restores it on its own yet, and nothing stops a deploy
+that leaves it empty: chapter 1 makes it, migrates it and goes on. By hand, as root on maybelle, after chapter 1.
+Its dumps are in `backups/whirly/` and `backups/whirly/daily/`. Chapter 1 has made its tables, and `pg_restore`
+into those brings back nothing (147 errors and none of the rows, on a scratch Postgres), so the database is
+dropped and made again first, closed to everyone but magent as chapter 1 makes it; then the dump; then Whirly's
+migrations, for what the code has added since:
 
 ```bash
-docker exec -i magenta-postgres pg_restore -U magent -d magenta_whirly --no-owner --no-privileges < magenta_whirly_<block>.dump
+docker exec -i magenta-postgres psql -U magent -d magenta_memory -v ON_ERROR_STOP=1 \
+  -c "DROP DATABASE magenta_whirly WITH (FORCE)" -c "CREATE DATABASE magenta_whirly OWNER magent" \
+  -c "REVOKE ALL ON DATABASE magenta_whirly FROM PUBLIC"
+docker exec -i magenta-postgres pg_restore -U magent -d magenta_whirly --no-owner --no-privileges --exit-on-error \
+  < /mnt/persist/magenta/backups/whirly/daily/magenta_whirly_<block>.dump
+docker exec memory-lane python manage.py migrate --database whirly --noinput
 ```
 
-Not yet tried.
+Tried on a scratch Postgres 18 on 2 Jan 2027, with made-up rows and a dump from twelve Whirly migrations back:
+every row came back and the migrations ran. Not tried on maybelle, whose Postgres is 16, or with Whirly's own data.
 
 **githouse.** Put the restored `mnt/persist/githouse/git/` back at `/mnt/persist/githouse/git/` *before* maybelle's
 playbook runs. Without it, a new githouse takes each repository's deploy branches from GitHub

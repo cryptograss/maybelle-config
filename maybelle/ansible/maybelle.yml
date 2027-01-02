@@ -1732,6 +1732,40 @@
           REVOKE ALL ON DATABASE magenta_whirly FROM PUBLIC;
       changed_when: false
 
+    # The media table's bytes, kept once as files named by their sha256, so the dumps can leave them out
+    # (Justin, #ramp, 11 Dec 2026); backup-postgres.sh runs the one, a restore the other. Here, before the
+    # migrations: the tasks after this need restore-memory.py, and so does the restore further down.
+    - name: Install the media mirror and the restore that reads it
+      copy:
+        src: "{{ playbook_dir }}/../scripts/{{ item }}"
+        dest: "/usr/local/bin/{{ item }}"
+        mode: '0750'
+      loop:
+        - media-mirror.py
+        - restore-memory.py
+
+    # A restore that was cut off (the deploy killed, its terminal closed, Postgres restarted or out of disk
+    # under it) can't always drop what it had put in, and what it leaves has messages in it: on a scratch
+    # Postgres, 2 Jan 2027, every message and no media row, four ways out of four. The check further down
+    # would count those messages and go on. restore-memory.py leaves a mark in the database from the moment
+    # it empties it until the restore is whole, and a database with the mark stops the deploy here, before
+    # the migrations (which fail on half a schema). Nothing is dropped: that takes a person, and one command.
+    # restore-memory.py exits 3 for "one is here", and anything else but 0 is its own failure.
+    - name: Was a restore of the memory cut off?
+      command: python3 /usr/local/bin/restore-memory.py --unfinished
+      register: restore_cut_off
+      changed_when: false
+      failed_when: restore_cut_off.rc not in [0, 3]
+
+    - name: Stop when what a cut-off restore left is still in the database
+      fail:
+        msg: >-
+          {{ restore_cut_off.stdout_lines | first | default('A restore of the memory was cut off') }}.
+          Stopped here, before the migrations, and nothing has been dropped. To drop what it left, as root
+          on maybelle: python3 /usr/local/bin/restore-memory.py --clear-unfinished. Then run chapter 1
+          again: it finds no messages and asks which dump to restore.
+      when: restore_cut_off.rc == 3
+
     - name: Run Django migrations
       command: docker exec memory-lane python manage.py migrate --noinput
 
@@ -1757,18 +1791,6 @@
 
     - name: Copy secrets check script into memory-lane container
       shell: docker cp {{ playbook_dir }}/../../scripts/check_db_for_secrets.py memory-lane:/app/check_db_for_secrets.py
-
-    # The media table's bytes, kept once as files named by their sha256, so the dumps can leave them out
-    # (Justin, #ramp, 11 Dec 2026); backup-postgres.sh runs the one, a restore the other. Here, before the
-    # restore below, which needs restore-memory.py for a .nomedia.dump.
-    - name: Install the media mirror and the restore that reads it
-      copy:
-        src: "{{ playbook_dir }}/../scripts/{{ item }}"
-        dest: "/usr/local/bin/{{ item }}"
-        mode: '0750'
-      loop:
-        - media-mirror.py
-        - restore-memory.py
 
     # Restore from backup if database is empty
     # Uses pg_dump custom format (.dump) which avoids psql \restrict issues

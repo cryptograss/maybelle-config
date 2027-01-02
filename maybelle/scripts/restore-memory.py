@@ -7,6 +7,8 @@
     magenta_memory_<block>.dump           whole, media and all: made when the mirror wasn't complete
 
     restore-memory.py --dump <a dump> [--rows <its .media.csv>] [--media DIR]
+    restore-memory.py --unfinished            is what a restore that was cut off left still here? exits 3 if so
+    restore-memory.py --clear-unfinished      drop it, and nothing else
 
 The database ends as the dump has it: the dump's own schema, indexes and constraints, then its data with
 triggers off, then (from a .nomedia.dump) the media rows, each blob checked against its name first. Tables
@@ -17,10 +19,22 @@ the newer ones never ran. So run memory-lane's migrations after this. Chapter 1 
 
 Every blob the rows list names is read and checked before the database is touched, so a missing or damaged
 one stops this at the start, not halfway. If anything fails after that, what was put in is dropped again: a
-half-restored memory has messages in it, and the next deploy would take it for a whole one. Last, every
-foreign key in the database is checked; a row whose media was taken back between the dump and its rows list
-(retract.py) goes the way Django sends it when the media goes: a nullable reference becomes null, a row that
-can't be without it is removed. Then it says what it restored and exits 0, or says what's wrong and exits 1.
+half-restored memory has messages in it, and the next deploy would take it for a whole one.
+
+That drop can't always be done: this can be killed, and Postgres can be the thing that failed (it restarts,
+it runs out of disk), and then nothing can be dropped through it. So the restore also leaves a mark in the
+database, the table restore_memory_unfinished, made in the same transaction that empties it and removed last
+of all. A database with that mark is a restore that never finished, whatever it holds, often every message
+and no picture. Nothing takes it for a memory and nothing drops it unasked: chapter 1 asks --unfinished
+before its migrations and stops there, a restore into it is refused, and --clear-unfinished, which a person
+runs, is the one thing that drops it. Tried against a real Postgres, 2 Jan 2027: the restore killed, its
+terminal closed, a Postgres backend killed under it, and Postgres restarted under it each left every message
+and no media row.
+
+Last, every foreign key in the database is checked; a row whose media was taken back between the dump and
+its rows list (retract.py) goes the way Django sends it when the media goes: a nullable reference becomes
+null, a row that can't be without it is removed. Then it says what it restored and exits 0, or says what's
+wrong and exits 1.
 
 Reaches Postgres as backup-postgres.sh does, through docker exec; standard library only.
 """
@@ -34,6 +48,7 @@ import sys
 from pathlib import Path
 
 HEX = set('0123456789abcdef')
+UNFINISHED = 'restore_memory_unfinished'    # the mark: a table in public, there from the drop until the restore is whole
 
 
 class Stop(Exception):
@@ -168,10 +183,22 @@ def mend(db, fks):
     return mended
 
 
-def fresh_schema(db):
-    """Nothing in it, and owned as a new database's is, so the next dump of it is no different."""
-    db.sql('SET client_min_messages = warning; DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; '
-           'ALTER SCHEMA public OWNER TO pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC')
+def fresh_schema(db, mark=None):
+    """Nothing in it, and owned and described as a new database's is, so the next dump of it is no different.
+    With mark (the dump about to go in), the mark of an unfinished restore is made too. One psql -c is one
+    transaction, so the database is never emptied without its mark."""
+    sql = ('SET client_min_messages = warning; DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; '
+           'ALTER SCHEMA public OWNER TO pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC; '
+           "COMMENT ON SCHEMA public IS 'standard public schema'")
+    if mark is not None:
+        sql += (f'; CREATE TABLE public.{UNFINISHED} AS '
+                f"SELECT now() AS started, '{str(mark).replace(chr(39), chr(39) * 2)}'::text AS dump")
+    db.sql(sql)
+
+
+def unfinished(db):
+    """Is the mark of a restore that never finished here?"""
+    return db.sql(f"SELECT to_regclass('public.{UNFINISHED}') IS NOT NULL").strip() == 't'
 
 
 def fill(db, dump, listed, media):
@@ -205,7 +232,48 @@ def fill(db, dump, listed, media):
     return have
 
 
+def left(db):
+    """What a cut-off restore left, in a word or two, for the person deciding what to do with it."""
+    if db.sql("SELECT to_regclass('public.conversations_message') IS NOT NULL").strip() != 't':
+        return 'no table of messages yet'
+    return db.sql('SELECT count(*) FROM conversations_message').strip() + ' messages'
+
+
+CUT_OFF = ('a restore into this database was cut off before it finished, and what it left ({left}) is still '
+           'here, under its mark. It is not a memory to use')
+
+
+def report_unfinished(a):
+    """For chapter 1, before its migrations: 0 when no cut-off restore is here, 3 when one is."""
+    db = Db(a.container, a.user, a.db)
+    if not unfinished(db):
+        say('no restore was cut off here')
+        return 0
+    say(CUT_OFF.format(left=left(db)))
+    say('to drop it: restore-memory.py --clear-unfinished')
+    return 3
+
+
+def clear_unfinished(a):
+    """Drop what a cut-off restore left, if its mark is here. Anything else is left alone."""
+    db = Db(a.container, a.user, a.db)
+    if not unfinished(db):
+        say('no restore was cut off here: nothing to clear')
+        return 0
+    held = left(db)
+    fresh_schema(db)
+    say(f'a restore into this database was cut off before it finished. What it left ({held}) is dropped: '
+        'the database has no tables, and no memory until one is restored')
+    return 0
+
+
 def run(a):
+    if a.unfinished:
+        return report_unfinished(a)
+    if a.clear_unfinished:
+        return clear_unfinished(a)
+    if not a.dump:
+        raise Stop('which dump? --dump <file> (or --unfinished, or --clear-unfinished)')
     dump = Path(a.dump)
     if not dump.is_file():
         raise Stop(f'no dump at {dump}')
@@ -228,20 +296,38 @@ def run(a):
         raise Stop(f'{dump.name} is a whole dump, its media in it: --rows goes with a .nomedia.dump')
 
     db = Db(a.container, a.user, a.db)
+    with open(dump, 'rb') as f:
+        if UNFINISHED in db.exec('pg_restore', '-l', stdin=f).stdout.decode(errors='replace'):
+            raise Stop(f'{dump.name} was taken from a database whose restore never finished (it holds the mark, '
+                       f'{UNFINISHED}): it is part of a memory at most. Restore an older dump')
     tables = int(db.sql("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'").strip())
+    if unfinished(db):
+        # Not dropped here either: only --clear-unfinished drops what may be every message we have.
+        raise Stop(CUT_OFF.format(left=left(db)) + '. Drop it with --clear-unfinished, then restore again')
     if tables:
         # Never with any of the record in it. A table this can't count is no empty database either: sql() stops.
         held = int(db.sql('SELECT (SELECT count(*) FROM conversations_message) + (SELECT count(*) FROM media)').strip())
         if held:
             raise Stop(f'the database already holds {held} messages and media rows: this restores into an empty one only')
-        say(f"{tables} tables already, made by migrating, with no messages or media in them: dropped, for the dump's own")
+        say(f"{tables} tables already, with no messages or media in them: dropped, for the dump's own")
     try:
-        fresh_schema(db)
+        fresh_schema(db, mark=dump.name)
         have = fill(db, dump, listed, a.media)
+        db.sql(f'DROP TABLE public.{UNFINISHED}')    # last of all: from here on it is a whole memory
     except BaseException:
-        say('it did not finish, so what it put in is dropped: the database is left with no tables')
-        fresh_schema(db)
-        raise
+        stuck = None
+        try:
+            fresh_schema(db)
+        except BaseException as e:
+            stuck = e
+        if stuck is None:
+            say('it did not finish, so what it put in is dropped: the database is left with no tables')
+        else:
+            # Postgres itself is what failed, most likely, so nothing can be dropped through it either.
+            say(f'it did not finish, and what it put in could NOT be dropped: {str(stuck).strip()[-300:] or type(stuck).__name__}')
+            say('the database may hold part of a memory, under the mark of an unfinished restore. It is not a '
+                'memory to use, and the next deploy stops on it. To drop it: restore-memory.py --clear-unfinished')
+        raise                                        # what stopped the restore, not what stopped the drop
     messages = db.sql('SELECT count(*) FROM conversations_message').strip()
     say(f'done: {messages} messages, {have} media rows, every blob checked, every foreign key whole')
     say("now memory-lane's migrations, for what the code has added since the dump (chapter 1 runs them next)")
@@ -250,7 +336,11 @@ def run(a):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__.split('\n')[0])
-    p.add_argument('--dump', required=True)
+    p.add_argument('--dump')
+    p.add_argument('--unfinished', action='store_true',
+                   help='say whether what a cut-off restore left is still in the database; exits 3 if it is')
+    p.add_argument('--clear-unfinished', action='store_true',
+                   help='drop what a restore that was cut off left (its mark is in the database), and nothing else')
     p.add_argument('--rows', help='the .media.csv made with the dump (default: beside it, by name)')
     p.add_argument('--media', default=os.environ.get('MEDIA_MIRROR', '/mnt/persist/magenta/media'))
     p.add_argument('--container', default=os.environ.get('PG_CONTAINER', 'magenta-postgres'))

@@ -50,6 +50,24 @@ def inner(name):
     return next(t for t in block if t['name'] == name)
 
 
+CUT_OFF = ('Was a restore of the memory cut off?', 'Stop when what a cut-off restore left is still in the database')
+
+
+def test_a_cut_off_restore_is_looked_for_before_the_migrations_and_the_count():
+    """A cut-off restore leaves messages (restore-memory.py says how it was tried). Chapter 1 looks for its
+    mark with the script it has just installed, before migrating (which fails on half a schema) and before
+    counting the messages (which would find some, and go on). It drops nothing."""
+    tasks = yaml.safe_load(PLAYBOOK.read_text())[0]['tasks']
+    names = [t.get('name') for t in tasks]
+    order = ['Install the media mirror and the restore that reads it', *CUT_OFF, 'Run Django migrations',
+             'Check if database has data']
+    at = [names.index(n) for n in order]
+    assert at == sorted(at) and at[2] == at[1] + 1, dict(zip(order, at))
+    assert 'restore-memory.py' in tasks[at[0]]['loop']
+    assert tasks[at[1]]['command'] == f'python3 {RESTORE_MEMORY} --unfinished'
+    assert '--clear-unfinished' not in ' '.join(str(t.get('command', '')) + str(t.get('shell', '')) for t in tasks)
+
+
 FAKE_DOCKER = '''#!/usr/bin/env python3
 import sys
 from pathlib import Path
@@ -77,13 +95,19 @@ from pathlib import Path
 state = Path({state!r})
 with open(state / 'calls', 'a') as f:
     f.write('restore-memory ' + ' '.join(sys.argv[1:]) + chr(10))
+if '--unfinished' in sys.argv:
+    if (state / 'unfinished').exists():
+        print('restore-memory: what it left (60000 messages) is still here, under its mark'); sys.exit(3)
+    if (state / 'unfinished-fails').exists():
+        print('restore-memory: STOPPED: psql failed (2): connection to server failed'); sys.exit(1)
+    print('restore-memory: no restore was cut off here'); sys.exit(0)
 if not (state / 'restore-brings-nothing').exists():
     (state / 'count').write_text('4321')
 '''
 
 
 class World:
-    def __init__(self, tmp):
+    def __init__(self, tmp, tasks=None):
         self.tmp = tmp
         self.state = tmp / 'state'
         self.backups = tmp / 'backups'
@@ -95,10 +119,10 @@ class World:
         (tmp / 'restore-memory.py').write_text(FAKE_RESTORE_MEMORY.format(state=str(self.state)))
         self.count(0)
         play = [{'hosts': 'localhost', 'connection': 'local', 'gather_facts': False,
-                 'tasks': step_tasks() + [{'name': 'The rest of the playbook, the dump and sync crons in it',
+                 'tasks': (tasks or step_tasks()) + [{'name': 'The rest of the playbook, the dump and sync crons in it',
                                            'copy': {'content': 'went on\n', 'dest': str(tmp / 'went-on')}}]}]
         text = yaml.safe_dump(play, sort_keys=False, width=10000)
-        assert BACKUPS in text and RESTORE_MEMORY in text
+        assert (BACKUPS in text or tasks) and RESTORE_MEMORY in text
         text = text.replace(BACKUPS, str(self.backups)).replace(RESTORE_MEMORY, str(tmp / 'restore-memory.py'))
         (tmp / 'play.yml').write_text(text)
 
@@ -283,6 +307,40 @@ def skipped(out, task):
     """ansible names a task it skips, and says so under the name."""
     after = out.split(f'TASK [{task}]', 1)[1]
     return 'skipping: [localhost]' in after.split('TASK [', 1)[0]
+
+
+def cut_off_world(tmp_path):
+    tasks = yaml.safe_load(PLAYBOOK.read_text())[0]['tasks']
+    return World(tmp_path, tasks=[t for t in tasks if t.get('name') in CUT_OFF])
+
+
+@needs_ansible
+def test_what_a_cut_off_restore_left_stops_the_deploy_and_says_how_to_drop_it(tmp_path):
+    world = cut_off_world(tmp_path)
+    (world.state / 'unfinished').touch()
+    rc, out = world.run()
+    said = ' '.join(out.split())
+    assert rc != 0 and not world.went_on(), out
+    assert world.calls() == ['restore-memory --unfinished']              # asked, and nothing dropped
+    assert '60000 messages' in said and 'nothing has been dropped' in said
+    assert 'restore-memory.py --clear-unfinished' in said and 'run chapter 1 again' in said
+
+
+@needs_ansible
+def test_with_no_cut_off_restore_the_deploy_goes_on(tmp_path):
+    world = cut_off_world(tmp_path)
+    rc, out = world.run()
+    assert rc == 0 and world.went_on(), out
+    assert skipped(out, CUT_OFF[1])
+
+
+@needs_ansible
+def test_a_look_for_a_cut_off_restore_that_fails_is_not_taken_for_none(tmp_path):
+    world = cut_off_world(tmp_path)
+    (world.state / 'unfinished-fails').touch()
+    rc, out = world.run()
+    assert rc != 0 and not world.went_on(), out
+    assert 'connection to server failed' in out
 
 
 @needs_ansible

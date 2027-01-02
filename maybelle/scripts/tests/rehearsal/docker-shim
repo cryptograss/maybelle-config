@@ -1,0 +1,27 @@
+#!/bin/sh
+# Stand-in for docker, for the restore rig: "docker exec [-i] [-e VAR] <container> cmd..." runs cmd here.
+# magenta-postgres: the scratch Postgres in $RR. memory-lane: manage.py in the worktree $RR_CODE.
+[ "$1" = exec ] || { echo "docker shim: only exec ($*)" >&2; exit 64; }
+shift
+while :; do
+  case "$1" in
+    -i|-t|-it) shift ;;
+    -e|-u) shift 2 ;;
+    *) break ;;
+  esac
+done
+c="$1"; shift
+[ -n "$RR_DOCKER_LOG" ] && printf '%s %s\n' "$c" "$*" >> "$RR_DOCKER_LOG"
+# RR_PAUSE_ON=<words>: a command that has them waits RR_PAUSE seconds first, and says so in $RR/paused,
+# so a test can cut the restore off at that point.
+if [ -n "$RR_PAUSE_ON" ]; then case "$*" in *"$RR_PAUSE_ON"*) echo $$ > "${RR:?}/paused"; sleep "${RR_PAUSE:-5}" ;; esac; fi
+case "$c" in
+  magenta-postgres)
+    PGHOST=${RR:?}/sock PGPORT=54329 PATH=${PGBIN:?}:$PATH exec "$@" ;;
+  memory-lane)
+    [ "$1" = python ] && shift
+    cd "${RR_CODE:?}/memory-lane" || exit 65
+    POSTGRES_HOST=${RR:?}/sock POSTGRES_PORT=54329 POSTGRES_DB="${RR_DB:-magenta_memory}" POSTGRES_USER=magent \
+      DJANGO_SECRET_KEY=rig DJANGO_DEBUG=False WHIRLY_DB_NAME=magenta_whirly exec python3 "$@" ;;
+  *) echo "docker shim: no container $c" >&2; exit 66 ;;
+esac
