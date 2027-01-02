@@ -29,8 +29,15 @@ with open(os.environ['FAKE_TABLE'] + '.calls', 'a') as log:
 if 'pg_dump' in args:
     sys.stdout.write('DUMP ' + ' '.join(args)); sys.exit(state.get('dump_rc', 0))
 if 'pg_restore' in args:
-    sys.stdin.read(); sys.exit(0)
+    sys.stdin.buffer.read(); sys.exit(state.get('restore_rc', {}).get(args[-1], 0))
 sql = args[-1]
+if 'restoring' in state:  # restore-memory.py's own questions
+    answers = [('information_schema.tables', state['restoring']['tables']), ('+ (SELECT count(*) FROM media)', state['restoring']['held']),
+               ('DROP SCHEMA', ''), ('pg_constraint', ''), ('ANALYZE', ''), ('<> sha256', 0),
+               ('count(*) FROM media', len(state['rows'])), ('FROM conversations_message', 500)]
+    for asked, said in answers:
+        if asked in sql:
+            sys.stdout.write(f'{said}' + chr(10) if said != '' else ''); sys.exit(0)
 rows = state['rows']
 if 'pg_database' in sql:
     print('1' if state.get('whirly') else ''); sys.exit(0)
@@ -182,10 +189,39 @@ def test_restore_stops_on_a_bad_blob_before_touching_the_database(world):
     assert done.returncode == 1 and 'no blob for media' in done.stdout
 
 
-def test_restore_refuses_a_whole_dump_and_a_dump_without_its_list(world):
+def restoring(world, tables, held=0, **state):
+    world.state.update(restoring={'tables': tables, 'held': held}, **state)
+    world.save()
     whole = world.tmp / 'm_1.dump'
     whole.write_bytes(b'dump')
-    assert 'whole dump' in world.run(RESTORE, '--dump', str(whole)).stdout
+    done = world.run(RESTORE, '--dump', str(whole))
+    asked = Path(str(world.table) + '.calls').read_text().splitlines()
+    return done, ['drop' if 'DROP SCHEMA' in c else c.split()[-1] for c in asked if 'DROP SCHEMA' in c or 'pg_restore' in c]
+
+
+def test_tables_made_by_migrating_go_before_the_dumps_own_come_in(world):
+    done, did = restoring(world, tables=70)
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert did == ['drop', '--section=pre-data', '--section=post-data', '--disable-triggers']
+    assert 'done: 500 messages, 3 media rows' in done.stdout
+
+
+def test_a_database_with_any_of_the_record_in_it_is_never_dropped(world):
+    done, did = restoring(world, tables=70, held=1)
+    assert done.returncode == 1 and 'already holds 1 messages' in done.stdout
+    assert did == []
+
+
+def test_a_restore_that_fails_partway_leaves_nothing_for_the_next_deploy_to_take_as_whole(world):
+    done, did = restoring(world, tables=70, restore_rc={'--disable-triggers': 1})
+    assert done.returncode == 1 and 'pg_restore failed' in done.stdout
+    assert did == ['drop', '--section=pre-data', '--section=post-data', '--disable-triggers', 'drop']
+
+
+def test_restore_refuses_a_dump_without_its_list_and_a_list_with_a_whole_dump(world):
+    whole = world.tmp / 'm_1.dump'
+    whole.write_bytes(b'dump')
+    assert 'whole dump' in world.run(RESTORE, '--dump', str(whole), '--rows', str(whole)).stdout
     lone = world.tmp / 'm_2.nomedia.dump'
     lone.write_bytes(b'dump')
     done = world.run(RESTORE, '--dump', str(lone))

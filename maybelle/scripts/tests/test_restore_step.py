@@ -65,8 +65,8 @@ if any('COUNT(*) FROM conversations_message' in a for a in args):
     if (state / 'count-fails').exists():
         sys.stderr.write('psql: error: connection to server failed' + chr(10)); sys.exit(2)
     print((state / 'count').read_text().strip()); sys.exit(0)
-if 'pg_restore' in args:
-    calls('pg_restore ' + args[-1]); restored(); sys.exit(0)
+if 'migrate' in args:
+    calls('migrate'); sys.exit(0)
 if 'psql' in args and '-i' in args:
     calls('psql-stdin %d bytes' % len(sys.stdin.buffer.read())); restored(); sys.exit(0)
 calls('unexpected ' + ' '.join(args)); sys.exit(3)
@@ -214,8 +214,8 @@ def test_no_dumps_lists_nothing(world, shell):
 @pytest.mark.parametrize('shell', shells())
 @pytest.mark.parametrize('name, call', [
     ('magenta_memory_26765300.nomedia.dump', 'restore-memory --dump {backups}/magenta_memory_26765300.nomedia.dump'),
-    ('magenta_memory_26758000.dump', 'pg_restore /backups/magenta_memory_26758000.dump'),
-    ('daily/magenta_memory_26758000.dump', 'pg_restore /backups/daily/magenta_memory_26758000.dump'),
+    ('magenta_memory_26758000.dump', 'restore-memory --dump {backups}/magenta_memory_26758000.dump'),
+    ('daily/magenta_memory_26758000.dump', 'restore-memory --dump {backups}/daily/magenta_memory_26758000.dump'),
     ('magenta_memory_26600000.sql.gz', 'psql-stdin 10 bytes'),                  # the \restrict line taken out
 ])
 def test_each_kind_of_dump_goes_to_its_own_restore(world, shell, name, call):
@@ -337,18 +337,18 @@ def test_answering_1_restores_the_newest_dump(world):
     newest = the_dumps(world)[0]
     rc, out = world.run(answer='1')
     assert rc == 0, out
-    assert world.calls() == [f'restore-memory --dump {newest}']
+    assert world.calls() == [f'restore-memory --dump {newest}', 'migrate']    # then what the code has added since
     assert f'Restored 4321 messages from {newest}' in out
     assert world.went_on()
     assert 'type it and press Enter' in out.split('TASK [Prompt for backup selection]')[0]   # said before the prompt
 
 
 @needs_ansible
-def test_a_whole_dump_in_daily_is_restored_from_where_the_container_sees_it(world):
-    the_dumps(world)
+def test_a_whole_dump_in_daily_is_restored_from_there(world):
+    whole = the_dumps(world)[1]
     rc, out = world.run(answer='2')
     assert rc == 0, out
-    assert world.calls() == ['pg_restore /backups/daily/magenta_memory_26758000.dump']
+    assert world.calls() == [f'restore-memory --dump {whole}', 'migrate']
     assert world.went_on()
 
 
@@ -368,7 +368,7 @@ def test_a_restore_that_brings_back_no_messages_stops_the_deploy(world):
     (world.state / 'restore-brings-nothing').touch()
     rc, out = world.run(answer='1')
     assert rc != 0, out
-    assert world.calls() == [f'restore-memory --dump {newest}']
+    assert world.calls() == [f'restore-memory --dump {newest}', 'migrate']
     assert 'still has no messages' in out.replace('\n', ' ')
     assert not world.went_on()
 

@@ -98,7 +98,7 @@ Memory Lane database backups run automatically:
 
 Each run makes one of two kinds:
 - **`magenta_memory_<height>.nomedia.dump` with `magenta_memory_<height>.media.csv`**: the usual kind, from 12 Dec 2026. The dump holds every table but the media table's rows. Those are in the `.media.csv` (every column but the bytes) and in the **media mirror**, `/mnt/persist/magenta/media/`: each row's bytes once, as a file named by its sha256, `media/<first two>/<sha256>`, written by `media-mirror.py` and checked against its name. The media table is every picture, memo, clip and reading aloud, so this keeps the same bytes from going into every dump (Justin, #ramp, 11 Dec 2026). **Restore it with `restore-memory.py`, never with `pg_restore` alone**: `pg_restore` would leave the media table empty.
-- **`magenta_memory_<height>.dump`**: whole, as before. Made instead when the mirror can't be completed (the log says why), and restored with `pg_restore`.
+- **`magenta_memory_<height>.dump`**: whole, as before. Made instead when the mirror can't be completed (the log says why), and restored the same way, with `restore-memory.py`.
 
 A blob leaves the mirror when no kept `.media.csv` names it any more, so something taken back (deleted from a Mood) lasts in the mirror exactly as long as the oldest dump that held it. `media-mirror.py verify` reads every blob back against its name.
 

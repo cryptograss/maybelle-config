@@ -108,8 +108,9 @@ its `daily/`, the mirror at `/mnt/persist/magenta/media/`, and run chapter 1. Wh
 in the database it lists the dumps in both folders, newest first by the block height in the name, and asks which
 to restore (`maybelle/ansible/maybelle.yml`, "Restore from backup if database is empty"). Type the number and
 press Enter; 1 is the newest. The prompt's own words may not show until after the answer (the deploy's output
-goes through `tee`), so the line above it says the same. It puts a `.nomedia.dump` back through
-`restore-memory.py`, then counts the messages, and goes on only if there are some.
+goes through `tee`), so the line above it says the same. It puts either kind of dump back
+through `restore-memory.py`, runs memory-lane's migrations for whatever the code has added since the dump, counts
+the messages, and goes on only if there are some.
 
 **An empty memory stops the deploy.** With no messages and no dump in those folders, with any answer that is
 not a number on the list, or with a restore that brings back no messages, chapter 1 ends at that step and says
@@ -125,29 +126,32 @@ a task's answer from hunter), the database is no longer empty, the playbook rest
 and `restore-memory.py` refuses a database that holds messages. Nothing here handles that yet.
 
 By hand, into an empty database (a fresh one, or one memory-lane's migrations have just made, with no messages
-yet), a `.nomedia.dump`, as root on maybelle:
+yet), either kind of dump, as root on maybelle; then memory-lane's migrations, since the dump is older than the code:
 
 ```bash
 python3 /usr/local/bin/restore-memory.py --dump /mnt/persist/magenta/backups/magenta_memory_<block>.nomedia.dump
+docker exec memory-lane python manage.py migrate --noinput
 #   --rows <file>   if the .media.csv isn't beside the dump;   --media <dir>   if the mirror isn't at its usual place
 ```
 
 It reads every blob the list names against its name before it writes anything, so a missing or damaged one
-stops it at the start. Then it loads the schema (when there is none), the data with triggers off, and the media
-rows with their bytes, and checks every foreign key in the database. It ends `done: <n> messages, <n> media rows,
+stops it at the start. Then it drops the empty tables migrating made, loads the dump's own schema, the data with
+triggers off, and the media rows with their bytes, and checks every foreign key in the database. If any of that
+fails it drops what it put in, so a half-restored memory is never taken for a whole one; if it's killed outright
+it can't, so drop the database and start again. It ends `done: <n> messages, <n> media rows,
 every blob checked, every foreign key whole`, or `STOPPED:` and why. A picture taken back between the dump and
 its list is left out, and what pointed at it goes as memory-lane would have sent it (said in the output).
 `restore-memory.py` is also `maybelle/scripts/restore-memory.py` here, for a machine that isn't maybelle: it
 needs Python 3, `docker`, and the Postgres container's name (`--container`, default `magenta-postgres`).
 
-A whole `.dump`, by hand:
+**Whirly's database** (`magenta_whirly`, booking). Nothing restores it on its own yet. By hand, into an empty
+`magenta_whirly` with no tables (chapter 1 migrates it, so drop and create it first):
 
 ```bash
-docker exec magenta-postgres pg_restore -U magent -d magenta_memory --no-owner --no-privileges /backups/<file>.dump
+docker exec -i magenta-postgres pg_restore -U magent -d magenta_whirly --no-owner --no-privileges < magenta_whirly_<block>.dump
 ```
 
-**Whirly's database** (`magenta_whirly`, booking). Nothing restores it on its own yet. By hand, into an empty
-`magenta_whirly`, the same `pg_restore` with `-d magenta_whirly`. Not yet tried.
+Not yet tried.
 
 **githouse.** Put the restored `mnt/persist/githouse/git/` back at `/mnt/persist/githouse/git/` *before* maybelle's
 playbook runs. Without it, a new githouse takes each repository's deploy branches from GitHub

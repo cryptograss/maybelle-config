@@ -1,26 +1,26 @@
 #!/usr/bin/env python3
-"""Restore the memory database from a dump that left the media table's data out, its rows list, and the mirror.
+"""Restore the memory database from either kind of dump backup-postgres.sh makes.
 
-backup-postgres.sh makes two kinds of dump:
-
-    magenta_memory_<block>.dump           whole: restore it as ever, with pg_restore
     magenta_memory_<block>.nomedia.dump   every table but the media table's rows, which are in
     magenta_memory_<block>.media.csv      (each row but its bytes) and the media mirror, files named by
                                           their sha256 (media-mirror.py; /mnt/persist/magenta/media)
+    magenta_memory_<block>.dump           whole, media and all: made when the mirror wasn't complete
 
-This puts a .nomedia.dump back with its media:
+    restore-memory.py --dump <a dump> [--rows <its .media.csv>] [--media DIR]
 
-    restore-memory.py --dump magenta_memory_<block>.nomedia.dump [--rows <that>.media.csv] [--media DIR]
-
-Into a database with no tables (a fresh one): the dump's schema, its indexes and constraints, then its data
-with triggers off, then the media rows, each blob checked against its name first. Into one whose tables
-memory-lane's migrations already made (maybelle chapter 1 restores after migrating): the data and the media.
+The database ends as the dump has it: the dump's own schema, indexes and constraints, then its data with
+triggers off, then (from a .nomedia.dump) the media rows, each blob checked against its name first. Tables
+memory-lane's migrations already made (maybelle chapter 1 migrates, then restores) are dropped first, never
+with a message or a picture in them. They can't be filled instead: a dump is older than the code that
+restores it, so a column added since has nothing to go in it, and the dump's list of migrations would say
+the newer ones never ran. So run memory-lane's migrations after this. Chapter 1 does.
 
 Every blob the rows list names is read and checked before the database is touched, so a missing or damaged
-one stops this at the start, not halfway. Last, every foreign key in the database is checked; a row whose
-media was taken back between the dump and its rows list (retract.py) goes the way Django sends it when the
-media goes: a nullable reference becomes null, a row that can't be without it is removed. Then it says what
-it restored and exits 0, or says what's wrong and exits 1.
+one stops this at the start, not halfway. If anything fails after that, what was put in is dropped again: a
+half-restored memory has messages in it, and the next deploy would take it for a whole one. Last, every
+foreign key in the database is checked; a row whose media was taken back between the dump and its rows list
+(retract.py) goes the way Django sends it when the media goes: a nullable reference becomes null, a row that
+can't be without it is removed. Then it says what it restored and exits 0, or says what's wrong and exits 1.
 
 Reaches Postgres as backup-postgres.sh does, through docker exec; standard library only.
 """
@@ -168,45 +168,23 @@ def mend(db, fks):
     return mended
 
 
-def run(a):
-    dump = Path(a.dump)
-    if not dump.is_file():
-        raise Stop(f'no dump at {dump}')
-    rows_path = Path(a.rows) if a.rows else dump.with_name(dump.name.replace('.nomedia.dump', '.media.csv'))
-    if not dump.name.endswith('.nomedia.dump'):
-        raise Stop(f'{dump.name} is a whole dump: restore it with pg_restore (README: Restore from Backup)')
-    if not rows_path.is_file():
-        raise Stop(f'no rows list at {rows_path}: a .nomedia.dump needs the .media.csv made with it')
-    with open(rows_path, newline='') as f:
-        reader = csv.reader(f)
-        header = next(reader)
-        rows = list(reader)
-    if 'sha256' not in header:
-        raise Stop(f'{rows_path} has no sha256 column: {header}')
-    at = header.index('sha256')
-    say(f'checking the {len(rows)} blobs {rows_path.name} names, in {a.media}')
-    check_blobs(rows, at, a.media)
+def fresh_schema(db):
+    """Nothing in it, and owned as a new database's is, so the next dump of it is no different."""
+    db.sql('SET client_min_messages = warning; DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public; '
+           'ALTER SCHEMA public OWNER TO pg_database_owner; GRANT USAGE ON SCHEMA public TO PUBLIC')
 
-    db = Db(a.container, a.user, a.db)
-    tables = int(db.sql("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'").strip())
-    if tables == 0:
-        say('no tables yet: the schema, then its indexes and constraints')
-        db.restore(dump, '--section=pre-data')
-        db.restore(dump, '--section=post-data')
-    else:
-        # Made by memory-lane's migrations (maybelle chapter 1 migrates, then restores): they put in only their
-        # own starter rows (permissions, content types, the migrations list, a couple of entities), which the dump
-        # holds too. Those go, so the dump's own come in whole. Never with any of the record in it.
-        held = int(db.sql('SELECT (SELECT count(*) FROM conversations_message) + (SELECT count(*) FROM media)').strip())
-        if held:
-            raise Stop(f'the database already holds {held} messages and media rows: this restores into an empty one only')
-        names = db.sql("SELECT string_agg(format('%I', tablename), ', ') FROM pg_tables WHERE schemaname = 'public'").strip()
-        say(f'{tables} tables already, made by migrating, with only what migrating puts in: emptied, then the data')
-        db.sql(f'TRUNCATE {names} RESTART IDENTITY CASCADE')
+
+def fill(db, dump, listed, media):
+    """The dump, and the media its rows list names (listed: header, rows, where sha256 is; None for a whole dump)."""
+    say("the dump's schema, its indexes and constraints")
+    db.restore(dump, '--section=pre-data')
+    db.restore(dump, '--section=post-data')
     say('the data, with triggers off')
     db.restore(dump, '--data-only', '--disable-triggers')
-    say(f'the {len(rows)} media rows, with their bytes')
-    load_media(db, header, rows, at, a.media)
+    if listed:
+        header, rows, at = listed
+        say(f'the {len(rows)} media rows, with their bytes')
+        load_media(db, header, rows, at, media)
 
     fks = foreign_keys(db)
     for line in mend(db, fks):
@@ -220,11 +198,53 @@ def run(a):
         raise Stop('foreign keys broken after the restore: ' + '; '.join(broken))
     have = int(db.sql('SELECT count(*) FROM media').strip())
     bad = int(db.sql("SELECT count(*) FROM media WHERE encode(sha256(data), 'hex') <> sha256").strip())
-    if have != len(rows) or bad:
-        raise Stop(f'media: {have} rows in the database for {len(rows)} listed; {bad} whose bytes are not their key')
+    want = len(listed[1]) if listed else have
+    if have != want or bad:
+        raise Stop(f'media: {have} rows in the database for {want} listed; {bad} whose bytes are not their key')
     db.sql('ANALYZE')
+    return have
+
+
+def run(a):
+    dump = Path(a.dump)
+    if not dump.is_file():
+        raise Stop(f'no dump at {dump}')
+    listed = None
+    if dump.name.endswith('.nomedia.dump'):
+        rows_path = Path(a.rows) if a.rows else dump.with_name(dump.name.replace('.nomedia.dump', '.media.csv'))
+        if not rows_path.is_file():
+            raise Stop(f'no rows list at {rows_path}: a .nomedia.dump needs the .media.csv made with it')
+        with open(rows_path, newline='') as f:
+            reader = csv.reader(f)
+            header = next(reader)
+            rows = list(reader)
+        if 'sha256' not in header:
+            raise Stop(f'{rows_path} has no sha256 column: {header}')
+        at = header.index('sha256')
+        say(f'checking the {len(rows)} blobs {rows_path.name} names, in {a.media}')
+        check_blobs(rows, at, a.media)
+        listed = header, rows, at
+    elif a.rows:
+        raise Stop(f'{dump.name} is a whole dump, its media in it: --rows goes with a .nomedia.dump')
+
+    db = Db(a.container, a.user, a.db)
+    tables = int(db.sql("SELECT count(*) FROM information_schema.tables WHERE table_schema = 'public'").strip())
+    if tables:
+        # Never with any of the record in it. A table this can't count is no empty database either: sql() stops.
+        held = int(db.sql('SELECT (SELECT count(*) FROM conversations_message) + (SELECT count(*) FROM media)').strip())
+        if held:
+            raise Stop(f'the database already holds {held} messages and media rows: this restores into an empty one only')
+        say(f"{tables} tables already, made by migrating, with no messages or media in them: dropped, for the dump's own")
+    try:
+        fresh_schema(db)
+        have = fill(db, dump, listed, a.media)
+    except BaseException:
+        say('it did not finish, so what it put in is dropped: the database is left with no tables')
+        fresh_schema(db)
+        raise
     messages = db.sql('SELECT count(*) FROM conversations_message').strip()
     say(f'done: {messages} messages, {have} media rows, every blob checked, every foreign key whole')
+    say("now memory-lane's migrations, for what the code has added since the dump (chapter 1 runs them next)")
     return 0
 
 
