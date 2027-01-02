@@ -999,7 +999,8 @@
         # The branch each opens on: the one it deploys from (memory-lane's merge_orders.DEPLOYS_FROM). Every
         # repository runs production since 13 Nov (Justin, #radicle; githouse makes it where there was none).
         cgit_deploys_from: {magenta: production, maybelle-config: production, pickipedia: production,
-                            arthel: production, rabbithole: production, pickipedia-mcp: production}
+                            arthel: production, rabbithole: production, pickipedia-mcp: production,
+                            magentoid: production}
 
     - name: Remove old rsync cron if exists
       ansible.builtin.cron:
