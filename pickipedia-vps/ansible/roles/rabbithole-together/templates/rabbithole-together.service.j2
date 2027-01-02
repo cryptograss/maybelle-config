@@ -11,11 +11,16 @@ ExecStart=/usr/bin/python3 -I -B {{ together_dir }}/together.py {{ together_port
 LoadCredential=magenta-key:{{ together_dir }}/magenta-key
 {% endif %}
 Environment=MAGENTA={{ together_magenta }}
+# The count of the names given to rabbitholes, so none is given twice: /var/lib/rabbithole-together, which the relay
+# finds at $STATE_DIRECTORY. Kept through restarts and deploys, and the one place where what it writes lasts.
+StateDirectory=rabbithole-together
+StateDirectoryMode=0700
 Restart=always
 RestartSec=2
 
 # It shares a box with the wiki and answers anyone, so it gets nothing it doesn't use: a user made for it at each
-# start, a system it can only read, no home, no devices, no privileges, nothing but IP and local sockets.
+# start, a system it can only read (but for that count), no home, no devices, no privileges, nothing but IP and
+# local sockets.
 DynamicUser=yes
 ProtectSystem=strict
 ProtectHome=yes
