@@ -9,6 +9,8 @@ pip install -q --upgrade pip
 pip install -q pytest PyYAML jinja2 mwclient ansible maxminddb
 echo '--- githouse'
 (cd shared/githouse && python -m pytest -q test_githouse.py)
+echo '--- the Radicle seed (skipped without rad; its image runs these as it is built)'
+(cd shared/radicle && python -m pytest -q test_seed.py)
 echo '--- maybelle scripts'
 python -m pytest -q maybelle/scripts/tests
 echo '--- hunter'

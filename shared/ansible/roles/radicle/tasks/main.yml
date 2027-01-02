@@ -1,0 +1,86 @@
+---
+# Our Radicle seed, on maybelle (shared/radicle/seed.py says what it does and why): radicle-node on 8776, open to
+# the world, and radicle-httpd on localhost for Caddy, at seed.{{ domain_name }}. It publishes what githouse
+# clears (githouse_radicle) and holds nothing else of ours but the key it makes for itself.
+#
+# Justin, #radicle, 13 Nov: read-only, one key, the node's own, made by the node and carried by the offsite backup.
+#
+# Needs: githouse_dir, githouse_repos; radicle_dir, radicle_host (the name others reach it by), radicle_http_port.
+
+- name: Where the seed keeps its key, its storage and its build
+  file:
+    path: "{{ item.path }}"
+    state: directory
+    owner: "{{ item.owner }}"
+    mode: "{{ item.mode }}"
+  loop:
+    - {path: "{{ radicle_dir }}", owner: root, mode: '0755'}
+    - {path: "{{ radicle_dir }}/build", owner: root, mode: '0755'}
+    - {path: "{{ radicle_dir }}/data", owner: '2998', mode: '0700'}   # the image's radicle user
+
+# Made here, as githouse's git user: left to Docker's bind mount it is root's, and githouse couldn't write in it.
+- name: Where githouse says what may go
+  file:
+    path: "{{ githouse_dir }}/git/.radicle"
+    state: directory
+    owner: '2999'
+    mode: '0755'
+
+- name: The seed's code (its tests run against the real Radicle as the image is built)
+  copy:
+    src: "{{ playbook_dir }}/../../shared/radicle/{{ item }}"
+    dest: "{{ radicle_dir }}/build/{{ item }}"
+    mode: '0644'
+  loop: [Dockerfile, seed.py, test_seed.py]
+
+# Each repository on its own, read-only, as cgit has them: githouse's directory also holds its deploy key, its
+# host keys and its merge log, and a program that talks to strangers is given none of it.
+- name: The seed's compose file
+  copy:
+    dest: "{{ radicle_dir }}/docker-compose.yml"
+    mode: '0644'
+    content: |
+      services:
+        radicle:
+          build: ./build
+          container_name: radicle
+          environment:
+            - RADICLE_HOST={{ radicle_host }}
+          volumes:
+            - {{ radicle_dir }}/data:/radicle
+            - {{ githouse_dir }}/git/.radicle:/srv/git/.radicle:ro
+      {% for full in githouse_repos %}
+            - {{ githouse_dir }}/git/{{ full.split('/')[-1] }}.git:/srv/git/{{ full.split('/')[-1] }}.git:ro
+      {% endfor %}
+          ports:
+            - "0.0.0.0:8776:8776"
+            - "127.0.0.1:{{ radicle_http_port }}:8080"
+          read_only: true
+          tmpfs:
+            - /tmp:mode=1777
+          cap_drop: [ALL]
+          security_opt: ["no-new-privileges:true"]
+          init: true
+          pids_limit: 256
+          mem_limit: 1g
+          cpus: 0.5
+          cpu_shares: 256
+          restart: unless-stopped
+
+- name: Start the seed
+  command: docker compose up -d --build --force-recreate
+  args:
+    chdir: "{{ radicle_dir }}"
+
+- name: The seed answers, and says which node it is
+  uri:
+    url: "http://127.0.0.1:{{ radicle_http_port }}/api/v1/node"
+    return_content: true
+  register: radicle_node
+  retries: 15
+  delay: 2
+  until: radicle_node.status == 200
+
+- name: Its address on the network (public, for anyone who wants to connect to it)
+  debug:
+    msg: "{{ radicle_node.json.id }}@{{ radicle_host }}:8776"

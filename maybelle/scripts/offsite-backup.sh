@@ -12,6 +12,7 @@
 #   - PickiPedia's uploaded files, all of them, mirrored here from the wiki's server first
 #   - a dump of GlitchTip's database, made here
 #   - githouse's repositories, with its merge log (/srv/git/.merges)
+#   - our Radicle seed's key, the IDs of our repositories there, and what it has signed
 #   - hunter's unpushed git work (pull-hunter-vcs.sh brings it hourly)
 #
 # Where it goes is OFFSITE_REPO, any restic repository. Until there is a store outside Hetzner
@@ -164,6 +165,18 @@ if [ -d "$PERSIST/githouse/git" ]; then
     PATHS+=("$PERSIST/githouse/git")
 else
     problem "githouse: no $PERSIST/githouse/git"
+fi
+
+# Our Radicle seed's key, made on this machine and nowhere else (Justin, #radicle, 13 Nov 2026), and what it has
+# signed. Without the key our repositories there can never be added to again. Not its map of the network (node/).
+if [ -d "$PERSIST/radicle/data" ]; then
+    if [ -s "$PERSIST/radicle/data/home/keys/radicle" ]; then
+        for part in home/keys home/config.json home/storage rids.json; do
+            [ -e "$PERSIST/radicle/data/$part" ] && PATHS+=("$PERSIST/radicle/data/$part")
+        done
+    else
+        problem "Radicle: no key in $PERSIST/radicle/data/home/keys"
+    fi
 fi
 
 VCS="$PERSIST/hunter-vcs/latest"

@@ -504,6 +504,70 @@ class SecretTest(Repos):
         found = githouse.scan(self.repo)
         self.assertEqual([where for _, where, _ in found], ['a.txt'])
 
+    # --- what may go on to Radicle (clear): nobody can take it back from there ---
+
+    def cleared(self):
+        githouse.clear_all()
+        return json.loads((self.root / '.radicle' / 'ready.json').read_text())['magenta']
+
+    def both(self, words, text=None):
+        """A commit merged to production and promoted to main, githouse's own copies."""
+        run('git', 'fetch', '--quiet', 'origin', cwd=self.work)
+        run('git', 'reset', '--quiet', '--hard', 'origin/production', cwd=self.work)
+        self.add(f'{words}.txt', text or f'{words}\n')
+        githouse.git(self.repo, 'fetch', '--quiet', str(self.work), 'HEAD')
+        tip = run('git', 'rev-parse', 'HEAD', cwd=self.work)[1].strip()
+        githouse.git(self.repo, 'update-ref', 'refs/heads/production', tip)
+        return tip
+
+    def test_only_a_promoted_main_is_cleared(self):
+        before = self.heads()['main']
+        self.assertEqual(self.cleared(), {'branch': 'main', 'commit': before})
+        tip = self.both('merged')
+        self.assertEqual(self.cleared()['commit'], before)  # on production, not promoted: it stays here
+        githouse.promote(self.repo, tip, 'root', 'By root.')
+        self.assertEqual(self.cleared(), {'branch': 'main', 'commit': tip})
+
+    def test_a_main_ahead_of_production_waits(self):
+        # A merge straight into main hasn't run anywhere.
+        before = self.cleared()['commit']
+        githouse.git(self.repo, 'update-ref', 'refs/heads/main', self.both('around'))
+        githouse.git(self.repo, 'update-ref', 'refs/heads/production', before)
+        now = self.cleared()
+        self.assertEqual(now['commit'], before)
+        self.assertIn("main has commits production hasn't", now['held'])
+
+    def test_a_secret_anywhere_in_history_holds_it(self):
+        before = self.cleared()['commit']
+        self.both('leak', f'{self.VAULT_VALUE}\n')
+        tip = self.both('leak', 'gone now\n')  # removed since: history has it still
+        githouse.promote(self.repo, tip, 'root', 'By root.')
+        now = self.cleared()
+        self.assertEqual(now['commit'], before)
+        self.assertIn('leak.txt: a value from the vault', now['held'])
+        self.assertNotIn(self.VAULT_VALUE, json.dumps(now))
+        with unittest.mock.patch.object(githouse, 'secrets_in', side_effect=AssertionError('read again')):
+            self.assertEqual(self.cleared(), now)  # not read again each minute
+        later = self.both('unrelated')
+        githouse.promote(self.repo, later, 'root', 'By root.')
+        self.assertEqual(self.cleared()['commit'], before)  # and what comes after doesn't carry it out
+
+    def test_a_reviewed_fake_passes_but_never_a_vault_value(self):
+        fake = self.both('fake', f'{self.TOKEN}\n')
+        githouse.promote(self.repo, fake, 'root', 'By root.')
+        self.assertIn('a GitHub token', self.cleared()['held'])
+        with unittest.mock.patch.object(githouse, 'REVIEWED', {fake}):
+            self.assertEqual(self.cleared(), {'branch': 'main', 'commit': fake})
+        real = self.both('real', f'{self.VAULT_VALUE}\n')
+        githouse.promote(self.repo, real, 'root', 'By root.')
+        with unittest.mock.patch.object(githouse, 'REVIEWED', {real}):
+            self.assertEqual(self.cleared()['commit'], fake)
+
+    def test_without_the_vault_s_list_nothing_goes_to_radicle(self):
+        (self.etc / githouse.SECRETS_FILE).unlink()
+        self.assertIn('would go unseen', self.cleared()['held'])
+        self.assertNotIn('commit', self.cleared())
+
     def test_without_the_vault_s_list_the_shapes_still_hold(self):
         (self.etc / githouse.SECRETS_FILE).unlink()
         self.add('a.txt', f'{self.VAULT_VALUE}\n')

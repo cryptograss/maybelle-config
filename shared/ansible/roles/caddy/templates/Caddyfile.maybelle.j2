@@ -98,6 +98,12 @@ code.{{ domain_name }} {
     reverse_proxy localhost:8890
 }
 
+# Our Radicle seed over HTTP (roles/radicle): the API a Radicle explorer reads, and git clone, read-only.
+# To look at it: https://radicle.network/nodes/seed.{{ domain_name }}
+seed.{{ domain_name }} {
+    reverse_proxy localhost:8891
+}
+
 # GlitchTip error tracking (open source Sentry alternative)
 glitchtip.{{ domain_name }} {
     reverse_proxy localhost:8800

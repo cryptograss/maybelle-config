@@ -68,7 +68,7 @@ meant to be cheap to lose.
 * Every repository runs production (Justin, #radicle, 13 Nov: merge to production, run it, promote to main).
   A repository with a primary branch (main, or master where it has no main: pickipedia-mcp) and no
   production gets one, at the primary's own commit: nothing in it that wasn't merged already. Its primary is
-  what a promotion goes into, and what githouse publishes beyond GitHub (Radicle, next).
+  what a promotion goes into, and the one branch that goes on to Radicle (clear, below).
 * A push that carries a secret is refused, before anything else holds a copy (Skyler and Justin, #ramp,
   10 Nov; re's design): any value from the vault, exactly, as the scrubber has them (/etc/githouse/
   secret-hashes.json: SHA-256 of each, never the values), in any line a commit adds, merges included, or
@@ -422,6 +422,93 @@ def check_secrets(repo, updates, etc=None):
 def scan(repo, etc=None):
     """All of a repository's history, every ref: [(commit, where, what)]. For root, once, and after a leak."""
     return secrets_in(repo, ['--all'], secret_hashes(etc))
+
+
+# --- what may go on to Radicle (Justin, #radicle, 13 Nov) -------------------------------------------------
+# Radicle copies what it's given to other people's machines, and nobody can take it back. So one branch of a
+# repository goes, its primary, and only once it is what a promotion made it: in production's history (merged to
+# production, run, promoted). And its history is read for secrets first, all of it the first time, since most
+# of it is older than the check at the door. What passes is written to .radicle/ready.json, which the seed
+# (shared/radicle/seed.py) publishes from; the seed decides nothing, and githouse holds no Radicle key.
+
+CLEARED = 'refs/cleared/'   # refs/cleared/<primary>: how far that branch has been read and passed
+RADICLE_EVERY = 60
+# Commits whose secret-shaped lines a person has looked at and found to be fakes, by full hash. Shapes only: a
+# value from the vault is never excused. magenta's, read 2 Jan 2027 (magent): five made-up keys, in tests and in
+# a how-to ("ghp_xxxx...").
+REVIEWED = {
+    '1eae1c80f55bf916e4a3b9e1671a8475e20b4450', '282699aa7df8c97a34168e6a9c8de9bfd85e4e3c',
+    '52a4775f3aaa4dacab2cb2e9c15d40e2e655a67e', 'e64a86f7e8a06152013b49122031db43b62ac42a',
+    '655091a278d4799394dfdc60c1fa4b69a803302f', '7040618ebe8a773af634daacede5517e5e11f054',
+}
+
+
+def clear(repo, previous=None, etc=None):
+    """{'branch', 'commit'} of what may go to Radicle, and 'held' (why it's not further along), or {}. previous is
+    the last answer: a history that was held for a secret isn't read again until it, the vault or REVIEWED changes."""
+    heads = refs(repo, 'refs/heads/')
+    branch = primary(heads)
+    if branch is None or 'production' not in heads:
+        return {}
+    tip, before = heads[branch], refs(repo, CLEARED).get(branch)
+    answer = {'branch': branch, 'commit': before} if before else {}
+    if tip == before:
+        return answer
+    if not _ancestor(repo, tip, heads['production']):
+        return {**answer, 'held': f'{branch} has commits production hasn\'t: it goes when production is promoted'}
+    vault = secret_hashes(etc)
+    if not vault[1]:
+        return {**answer, 'held': f'no {SECRETS_FILE} here yet, so a value from the vault would go unseen'}
+    read = hashlib.sha256('\n'.join([tip, *sorted(vault[1]), *sorted(REVIEWED)]).encode()).hexdigest()[:16]
+    if previous and previous.get('read') == read:
+        return previous
+    found = [(commit, where, what) for commit, where, what in
+             secrets_in(repo, [tip, *([f'^{before}'] if before else [])], vault)
+             if what.startswith('a value from the vault') or commit not in REVIEWED]
+    if found:
+        commit, where, what = found[0]
+        more = f', and {len(found) - 1} more' if len(found) > 1 else ''
+        return {**answer, 'held': f'{commit[:8]} {where}: {what}{more} (githouse scan {repo.name[:-4]} lists them)',
+                'read': read}
+    git(repo, 'update-ref', f'{CLEARED}{branch}', tip)
+    return {'branch': branch, 'commit': tip}
+
+
+def clear_all():
+    """.radicle/ready.json: {repo: clear()}. Its own directory, so the seed can be given that and not our keys."""
+    path = ROOT / '.radicle' / 'ready.json'
+    path.parent.mkdir(exist_ok=True)
+    try:
+        before = json.loads(path.read_text())
+    except (OSError, ValueError):
+        before = {}
+    ready = dict(before)
+    for repo in sorted(ROOT.glob('*.git')):
+        name = repo.name[:-4]
+        try:
+            ready[name] = clear(repo, before.get(name))
+        except RuntimeError as e:  # as it was: what was cleared still is
+            log(f'{repo.name}: Radicle: {e}')
+            continue
+        if ready[name] != before.get(name):
+            said = ready[name]
+            log(f"{repo.name}: Radicle: " + (said.get('held') or f"{said.get('branch')} cleared at "
+                                             f"{(said.get('commit') or 'nothing')[:8]}"))
+        temp = path.with_suffix('.tmp')  # after each: arthel's first reading takes minutes, and the others needn't wait
+        temp.write_text(json.dumps(ready, indent=1, sort_keys=True))
+        temp.chmod(0o644)
+        temp.replace(path)
+
+
+def radicle_loop():
+    """In a process of its own, at the lowest priority: a first reading is minutes of hashing, and merges are
+    answered by this one."""
+    while True:
+        done = subprocess.run(['nice', '-n', '19', sys.executable, str(Path(__file__).resolve()), 'clear'],
+                              capture_output=True, text=True)
+        if done.returncode != 0:
+            log(f'Radicle: {done.stderr.strip()[-300:]}')
+        time.sleep(RADICLE_EVERY)
 
 
 # --- branch tests on Jenkins (Plan, section 11) ----------------------------------------------------------
@@ -1155,6 +1242,8 @@ def loop():
     """On maybelle: the keys as relayed, then each repository squared with GitHub, every minute; merge orders by
     mail meanwhile."""
     threading.Thread(target=orders_loop, daemon=True).start()
+    if os.environ.get('GITHOUSE_RADICLE') == 'true':
+        threading.Thread(target=radicle_loop, daemon=True).start()
     paced(fetch_locked, before=write_authorized_keys)
 
 
@@ -1246,6 +1335,9 @@ def main(argv):
         print(f'{found} found, in {len(names)} repositories' + ('' if secret_hashes()[1] else
               f' (no {SECRETS_FILE} here: shapes only, not the vault\'s values)'))
         return 1 if found else 0
+    if command == 'clear':  # what may go on to Radicle, read for secrets first (radicle_loop runs this)
+        clear_all()
+        return 0
     if command == 'adopt':  # adopt <repo> <branch>: root takes GitHub's deploy branch, as a fast-forward only
         if os.geteuid() == 0:
             sys.stderr.write('githouse: adopt as git (docker exec -u git), so what it writes stays git\'s\n')

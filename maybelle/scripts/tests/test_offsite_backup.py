@@ -103,6 +103,24 @@ def test_everything_fresh_is_sent_and_ok(maybelle):
     assert (persist / 'offsite-staging/glitchtip.dump').read_text() == 'dump\n'
 
 
+def test_the_radicle_key_goes_and_its_absence_is_said(maybelle):
+    run, persist, _ = maybelle
+    data = persist / 'radicle/data'
+    (data / 'home/storage').mkdir(parents=True)
+    (data / 'home/node').mkdir()
+    _, result, _ = run()
+    assert result.startswith('DEGRADED') and 'Radicle: no key' in result
+    (data / 'home/keys').mkdir()
+    (data / 'home/keys/radicle').write_text('a stand-in')
+    (data / 'rids.json').write_text('{}')
+    code, result, calls = run()
+    assert code == 0 and result.startswith('OK')
+    backup = [call for call in the(calls, 'restic') if ' backup ' in call][-1]
+    for part in ('home/keys', 'home/storage', 'rids.json'):
+        assert str(data / part) in backup
+    assert str(data / 'home/node') not in backup
+
+
 def test_the_box_is_asked_first_and_restic_goes_through_it(maybelle):
     run, _, _ = maybelle
     _, _, calls = run()

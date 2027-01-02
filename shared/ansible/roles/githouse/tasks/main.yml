@@ -17,6 +17,7 @@
 # githouse_jenkins_url, jenkins_reporter_password (branch tests on Jenkins; unset, none asked for);
 # githouse_brakes_url (memory-lane's /api/brakes/: unset, nothing merges);
 # githouse_orders_url (memory-lane's /api/merge-orders/pending/: unset, no orders by mail);
+# githouse_radicle (true: clear each repository's main for Radicle; unset, none);
 # githouse_public (true: ssh on every address, so people reach it from their own machines; unset, private only).
 
 # Private only, at first (Plan, section 3). Public since 11 Nov, by githouse_public (Justin, #ramp: "is it not
@@ -160,6 +161,8 @@
             # Merge orders by mail: memory-lane keeps them, githouse fetches them every few seconds and
             # checks each itself (Plan, section 8, 8 Nov).
             - GITHOUSE_ORDERS={{ githouse_orders_url | default('') }}
+            # Which main may go on to Radicle, read for secrets first (.radicle/ready.json; roles/radicle publishes).
+            - GITHOUSE_RADICLE={{ (githouse_radicle | default(false) | bool) | string | lower }}
           volumes:
             - {{ githouse_dir }}/git:/srv/git
             - {{ githouse_dir }}/etc:/etc/githouse:ro
