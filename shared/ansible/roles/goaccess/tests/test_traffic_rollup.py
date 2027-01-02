@@ -78,7 +78,11 @@ def run(tmp, log='access.log', places=None):
 
 @pytest.fixture
 def now():
-    return time.time()
+    """Now; or, in the first two minutes of a day (UTC), the end of the day before. The salt changes at
+    midnight, so a visit written across it is two visitors, and most tests here write one over the last
+    two minutes."""
+    at = time.time()
+    return at - at % 86400 - 1 if at % 86400 < 130 else at
 
 
 def test_people_crawlers_and_ours_are_counted_apart(tmp_path, now):
@@ -371,6 +375,8 @@ def test_a_persons_first_page_is_theirs_too(tmp_path, now):
     with the robots for half a second -- and moved, with its visit and where it came from, when the
     stylesheet arrives. Here the two fall either side of an hour, so the move crosses buckets too."""
     edge = (now - 3600) // 3600 * 3600                   # the top of the last hour
+    if edge % 86400 == 0:                                # midnight UTC, run between 01:00 and 02:00: the salt changes
+        edge -= 3600                                     # there, so the two would be two visitors, and are meant to be
     (tmp_path / 'access.log').write_text(
         line(edge - 0.2, '/wiki/Doc_Watson', referer='https://news.ycombinator.com/item?id=1', dest='document')
         + line(edge + 0.3, '/load.php?modules=startup&only=scripts', referer='https://pickipedia.xyz/wiki/Doc_Watson'))
