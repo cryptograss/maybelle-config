@@ -34,7 +34,8 @@
     # #ramp, 11 Nov): ssh://git@maybelle.pickipedia.xyz:2222/<repo>.git. The role says what that exposes.
     githouse_public: true
     # Clear each repository's main for Radicle (the radicle role publishes it).
-    githouse_radicle: true
+    # Never from a drill (shared/ansible/drill.yml): what goes out there can't be taken back.
+    githouse_radicle: "{{ not (drill | default(false) | bool) }}"
     githouse_repos: "{{ lookup('file', playbook_dir + '/../../shared/githouse/repos.txt').splitlines() | select('match', '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') | list }}"
     # Who may push, and as whom: each hunter container (hunter/ansible/inventory.yml
     # users[].name) and the names its relayed keys may vouch for. The trust anchor:
@@ -1014,6 +1015,7 @@
         radicle_dir: /mnt/persist/radicle
         radicle_host: "seed.{{ domain_name }}"
         radicle_http_port: 8891
+      when: githouse_radicle | bool
 
     - name: Remove old rsync cron if exists
       ansible.builtin.cron:
