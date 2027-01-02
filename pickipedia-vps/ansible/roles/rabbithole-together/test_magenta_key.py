@@ -1,4 +1,5 @@
-"""The relay's key to magenta: made here as memory-lane makes it, and named in the unit only where it is written."""
+"""The relay's key to magenta: made here as memory-lane makes it, and named in the unit only where it is written. And
+the one folder the relay may write in, where it counts the names it has given."""
 
 import hashlib
 from pathlib import Path
@@ -29,3 +30,8 @@ def test_the_unit_asks_for_a_key_only_where_there_is_one():
     assert 'LoadCredential=magenta-key:/usr/local/lib/rabbithole-together/magenta-key\n' in render(unit, memory_lane_wiki_hook_secret='s')
     without = render(unit)
     assert 'LoadCredential' not in without and 'Environment=MAGENTA=https://magenta.pickipedia.xyz\n' in without
+
+
+def test_the_relay_has_a_folder_that_outlives_it_to_count_names_in():
+    unit = render((ROLE / 'templates/rabbithole-together.service.j2').read_text()).splitlines()
+    assert 'StateDirectory=rabbithole-together' in unit and 'ProtectSystem=strict' in unit

@@ -6,7 +6,8 @@
 # It's Rabbithole's own server/together.py, from the checkout the rabbithole-shell role keeps, so the relay and the
 # app that talks to it always come from the same commit. It only carries posts: each listener posts where their
 # rabbithole stands to /together/<room>, and hears everyone's on /together/<room>/events (Server-Sent Events).
-# Nothing is kept on disk. Caddy hands it /together/ (the caddy role), so the app finds it on its own origin.
+# Nothing is kept on disk but how many rabbitholes have been given a name (the unit's StateDirectory). Caddy hands it
+# /together/ (the caddy role), so the app finds it on its own origin.
 #
 # Until Rabbithole's main carries server/together.py (rabbithole:blu/together), the unit is written and nothing
 # runs; the first deploy after that starts it.
