@@ -306,3 +306,41 @@ def test_remote_script_preserves_default_umask_and_creates_log_0600():
     remote_script = text[start:end]
     assert 'umask 077' not in remote_script
     assert 'install -m 600 /dev/null "$LOG_FILE"' in remote_script
+
+
+def extra_vars(tmp_path, *flags):
+    """What the script uploaded for these flags hands ansible-playbook as -e: its own lines, run."""
+    script, _, _, _, _, env = make_env(tmp_path)
+    done = subprocess.run(['bash', str(script), '--ssh', *flags], env=env, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr
+    uploaded = (tmp_path / 'remote/tmp/chapter-1-script.sh').read_text()
+    assert '__START_EMPTY__' not in uploaded and '__REBUILD_IMAGES__' not in uploaded
+    flag_lines = [line for line in uploaded.splitlines() if line.startswith(('REBUILD_IMAGES=', 'START_EMPTY='))]
+    assert len(flag_lines) == 2
+    start = uploaded.index('# Pass rebuild flag to ansible if set')
+    end = uploaded.index('LOG_FILE=', start)
+    ran = subprocess.run(['bash', '-c', '\n'.join(flag_lines) + '\n' + uploaded[start:end] + '\necho "VARS:$EXTRA_VARS"'],
+                         capture_output=True, text=True)
+    assert ran.returncode == 0, ran.stderr
+    assert '$EXTRA_VARS 2>&1 | tee' in uploaded[end:]                 # and the playbook's command line takes them
+    return next(line for line in ran.stdout.splitlines() if line.startswith('VARS:'))[5:].split()
+
+
+def test_an_empty_memory_is_not_allowed_unless_asked_for(tmp_path):
+    """maybelle.yml stops when the memory has no messages and none are restored, unless memory_start_empty is
+    set: only --start-empty sets it (re, docs sweep D25, 2 Jan 2027)."""
+    assert extra_vars(tmp_path / 'plain') == []
+    assert extra_vars(tmp_path / 'rebuild', '--rebuild') == ['-e', 'rebuild_images=true']
+
+
+def test_start_empty_flag_reaches_the_playbook(tmp_path):
+    assert extra_vars(tmp_path / 'empty', '--start-empty') == ['-e', 'memory_start_empty=true']
+    assert extra_vars(tmp_path / 'both', '--start-empty', '--rebuild') == [
+        '-e', 'rebuild_images=true', '-e', 'memory_start_empty=true']
+
+
+def test_an_unknown_flag_names_start_empty_in_the_usage(tmp_path):
+    script, _, _, _, _, env = make_env(tmp_path)
+    done = subprocess.run(['bash', str(script), '--empty'], env=env, capture_output=True, text=True)
+    assert done.returncode == 1
+    assert '[--start-empty]' in done.stdout

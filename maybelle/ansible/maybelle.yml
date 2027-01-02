@@ -1772,65 +1772,132 @@
 
     # Restore from backup if database is empty
     # Uses pg_dump custom format (.dump) which avoids psql \restrict issues
+    #
+    # A memory with no messages never starts by accident (re, docs sweep D25; magent, #docs-tests-qa,
+    # 2 Jan 2027). With no dump to restore, or none chosen, the deploy stops here. It used to go on, and
+    # further down it installs the crons that dump the database and send the dumps offsite: from an empty one,
+    # empty dumps. (backup-to-nfs.sh also won't delete the real ones there when what's here looks emptied.) To
+    # start empty on purpose: maybelle-chapter-1.sh --start-empty (memory_start_empty).
+    #
+    # A count that can't be read is not an empty database: then the deploy stops on psql's own error.
     - name: Check if database has data
-      shell: docker exec magenta-postgres psql -U magent -d magenta_memory -t -c "SELECT COUNT(*) FROM conversations_message;" 2>/dev/null || echo "0"
+      command: docker exec magenta-postgres psql -X -At -v ON_ERROR_STOP=1 -U magent -d magenta_memory -c "SELECT COUNT(*) FROM conversations_message;"
       register: db_message_count
       changed_when: false
 
-    - name: List available backups
-      shell: |
-        ls -lhS /mnt/persist/magenta/backups/magenta_memory_*.dump /mnt/persist/magenta/backups/magenta_memory_*.sql.gz 2>/dev/null | awk '{print NR") "$5" "$9}'
-      register: available_backups
-      when: db_message_count.stdout | trim | int == 0
-
-    - name: Show available backups
+    - name: Say so when the memory starts empty on purpose
       debug:
-        msg: "{{ available_backups.stdout_lines }}"
+        msg: "The memory database has no messages and none are restored: starting empty, as asked (--start-empty)."
       when:
         - db_message_count.stdout | trim | int == 0
-        - available_backups.stdout | length > 0
+        - memory_start_empty | default(false) | bool
 
-    - name: Prompt for backup selection
-      pause:
-        prompt: "Enter number to restore (1, 2, etc) or 's' to skip"
-      register: backup_selection
+    - name: Restore the memory from a dump, or stop
       when:
         - db_message_count.stdout | trim | int == 0
-        - available_backups.stdout | length > 0
+        - not (memory_start_empty | default(false) | bool)
+      block:
+        # Newest first, by the block height in the name: a copy's date can't say (scp and cp stamp it with
+        # now). Names with no block height (ts_<time>, when Blockscout didn't answer, and the old .sql.gz)
+        # come after those, newest date first. daily/ is listed too, where NearlyFreeSpeech and the offsite
+        # snapshot keep theirs; a day's copy that is also in the folder above is listed once.
+        # Listed once, and the choice is read from this list. Before, the list was sorted by size, so 1)
+        # was the biggest dump whatever its age, and ls ran a second time to find the number chosen.
+        - name: List available backups, newest first
+          shell: |
+            top=/mnt/persist/magenta/backups
+            for f in "$top"/magenta_memory_*.dump "$top"/magenta_memory_*.sql.gz "$top"/daily/magenta_memory_*.dump; do
+              [ -f "$f" ] || continue
+              name=$(basename "$f")
+              if [ "$(dirname "$f")" = "$top/daily" ] && [ -f "$top/$name" ]; then continue; fi
+              block=$(printf '%s\n' "$name" | sed -n 's/^magenta_memory_\([0-9][0-9]*\)\..*$/\1/p')
+              made=$(stat -c %Y "$f")
+              printf '%s %s %s %s %s\n' "${block:-0}" "$made" "$(du -h --apparent-size "$f" | cut -f1)" "$(date -u -d "@$made" +%Y-%m-%dT%H:%MZ)" "$f"
+            done | sort -k1,1nr -k2,2nr | awk '{print NR") "$3"  "$4"  "$5}'
+          register: available_backups
+          changed_when: false
 
-    - name: Get selected backup filename
-      shell: |
-        ls -lhS /mnt/persist/magenta/backups/magenta_memory_*.dump /mnt/persist/magenta/backups/magenta_memory_*.sql.gz 2>/dev/null | awk 'NR=={{ backup_selection.user_input }} {print $9}'
-      register: selected_backup
-      when:
-        - db_message_count.stdout | trim | int == 0
-        - backup_selection.user_input | default('s') != 's'
-        - backup_selection.user_input | int > 0
+        - name: Stop when there is no memory and no dump to restore
+          fail:
+            msg: >-
+              The memory database has no messages, and there is no dump to restore in
+              /mnt/persist/magenta/backups/ or its daily/. Stopped here, before the dump cron and the
+              NearlyFreeSpeech sync are installed: on an empty memory they keep empty dumps, and send
+              them offsite. Put a dump there (RESTORE.md, "Putting each thing back") and
+              run chapter 1 again. To start with an empty memory on purpose, run
+              maybelle-chapter-1.sh --start-empty.
+          when: available_backups.stdout | trim | length == 0
 
-    - name: Restore from selected backup
-      shell: |
-        BACKUP_FILE="{{ selected_backup.stdout }}"
-        # Convert host path to container path (/mnt/persist/magenta/backups -> /backups)
-        CONTAINER_PATH="/backups/$(basename "$BACKUP_FILE")"
-        if [[ "$BACKUP_FILE" == *.nomedia.dump ]]; then
-          # The media rows are not in this dump: restore-memory.py takes them from the list beside it and the mirror
-          python3 /usr/local/bin/restore-memory.py --dump "$BACKUP_FILE"
-        elif [[ "$BACKUP_FILE" == *.dump ]]; then
-          # Custom format: use pg_restore with file inside container
-          docker exec magenta-postgres pg_restore -U magent -d magenta_memory --no-owner --no-privileges "$CONTAINER_PATH"
-        else
-          # Legacy plain-text format: use psql (strip \restrict line for pg16+ compatibility)
-          gunzip -c "$BACKUP_FILE" | grep -v '^\\restrict ' | docker exec -i magenta-postgres psql -U magent -d magenta_memory
-        fi
-      when:
-        - db_message_count.stdout | trim | int == 0
-        - selected_backup.stdout | default('') | length > 0
-      register: restore_result
+        # The instruction is here as well as in the prompt: with the deploy's output going through a pipe
+        # (chapter 1's tee), the prompt's own words reach it only after the answer (ansible-core 2.16.3
+        # and 2.22.1, run on a terminal with stdout piped, 2 Jan 2027).
+        - name: Show available backups
+          debug:
+            msg: "{{ available_backups.stdout_lines + ['The next task waits for the number of the dump to restore: type it and press Enter, even if no prompt shows. 1 is the newest.'] }}"
 
-    - name: Report restore status
-      debug:
-        msg: "Restored database from {{ selected_backup.stdout }}"
-      when: restore_result is defined and restore_result.changed | default(false)
+        - name: Prompt for backup selection
+          pause:
+            prompt: "Number of the dump to restore (1 is the newest). Anything else stops the deploy; to start with an empty memory, run chapter 1 with --start-empty"
+          register: backup_selection
+
+        - name: Stop when no dump was chosen
+          fail:
+            msg: >-
+              No dump was chosen (the answer was "{{ backup_selection.user_input | default('') }}"), so
+              nothing was restored and the memory database still has no messages. Stopped here, before the
+              dump cron and the NearlyFreeSpeech sync are installed. Run chapter 1 again and give a number
+              from 1 to {{ available_backups.stdout_lines | length }}, or run it with --start-empty to
+              start with an empty memory on purpose.
+          when: >-
+            (backup_selection.user_input | default('') | trim | int) < 1
+            or (backup_selection.user_input | default('') | trim | int) > (available_backups.stdout_lines | length)
+
+        - name: Get selected backup filename
+          set_fact:
+            selected_backup: "{{ available_backups.stdout_lines[(backup_selection.user_input | trim | int) - 1].split() | last }}"
+
+        # case, not [[ ]]: the shell module runs /bin/sh, which on Debian and Ubuntu is dash, and dash has
+        # no [[. Under dash both tests fail as "not found", every dump goes to the last branch, gunzip
+        # refuses it, psql reads nothing and exits 0: "Restored", with nothing restored (the old task's
+        # text run under dash, 2 Jan 2027; nobody has seen it happen on maybelle). The count after the
+        # restore is the check that doesn't depend on reading the shell right.
+        - name: Restore from selected backup
+          shell: |
+            BACKUP_FILE="{{ selected_backup }}"
+            # Convert host path to container path (/mnt/persist/magenta/backups -> /backups)
+            CONTAINER_PATH="/backups/${BACKUP_FILE#/mnt/persist/magenta/backups/}"
+            case "$BACKUP_FILE" in
+              *.nomedia.dump)
+                # The media rows are not in this dump: restore-memory.py takes them from the list beside it and the mirror
+                python3 /usr/local/bin/restore-memory.py --dump "$BACKUP_FILE"
+                ;;
+              *.dump)
+                # Custom format: use pg_restore with file inside container
+                docker exec magenta-postgres pg_restore -U magent -d magenta_memory --no-owner --no-privileges "$CONTAINER_PATH"
+                ;;
+              *)
+                # Legacy plain-text format: use psql (strip \restrict line for pg16+ compatibility)
+                gunzip -t "$BACKUP_FILE" || exit 1
+                gunzip -c "$BACKUP_FILE" | grep -v '^\\restrict ' | docker exec -i magenta-postgres psql -U magent -d magenta_memory
+                ;;
+            esac
+
+        - name: Count the messages the restore brought back
+          command: docker exec magenta-postgres psql -X -At -v ON_ERROR_STOP=1 -U magent -d magenta_memory -c "SELECT COUNT(*) FROM conversations_message;"
+          register: restored_message_count
+          changed_when: false
+
+        - name: Stop when the restore brought back no messages
+          fail:
+            msg: >-
+              The restore of {{ selected_backup }} ended without an error, and the memory database still
+              has no messages. Stopped here, before the dump cron and the NearlyFreeSpeech sync are
+              installed. Read the restore's output above; RESTORE.md says how to put a dump back by hand.
+          when: restored_message_count.stdout | trim | int == 0
+
+        - name: Report restore status
+          debug:
+            msg: "Restored {{ restored_message_count.stdout | trim }} messages from {{ selected_backup }}"
 
     # A restricted role for memory-lane previews (tools/preview.sh on hunter),
     # which run a branch's unreviewed code against the live record. They used

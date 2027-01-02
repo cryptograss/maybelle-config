@@ -14,6 +14,10 @@ rehearsed end to end: that is the cold start drill.
 The `.nomedia.dump` and media-mirror sections by magent at `acca4f97`; read by re against `maybelle.yml` there,
 block 26,671,885.
 
+The magenta database's way back through chapter 1 (the list, the prompt, the stop on an empty memory) by re,
+block 26,765,804 (2 Jan 2027): run by ansible-core 2.16.3 and 2.22.1 with a stand-in Postgres
+(`maybelle/scripts/tests/test_restore_step.py`), never in a rebuild.
+
 ## First, which copy
 
 | What's gone | The copy to use | Where it is |
@@ -99,19 +103,26 @@ rsync -a -e "ssh -i $HOME/.ssh/cryptograss-nfs" $NFS:/home/private/backups-media
   All three come back together: from the offsite snapshot, `--include /mnt/persist/magenta`.
 - `magenta_memory_<block>.dump`, whole, media and all: older dumps, and any run whose mirror wasn't complete.
 
-Put the dump (and with a `.nomedia.dump` its `.media.csv`) in `/mnt/persist/magenta/backups/` on maybelle, the
-mirror at `/mnt/persist/magenta/media/`, and run chapter 1. When the playbook finds no messages in the database
-it lists the dumps there and asks which to restore (`maybelle/ansible/maybelle.yml`, "Restore from backup if
-database is empty"), and puts a `.nomedia.dump` back through `restore-memory.py`.
+Put the dump (and with a `.nomedia.dump` its `.media.csv`) in `/mnt/persist/magenta/backups/` on maybelle, or in
+its `daily/`, the mirror at `/mnt/persist/magenta/media/`, and run chapter 1. When the playbook finds no messages
+in the database it lists the dumps in both folders, newest first by the block height in the name, and asks which
+to restore (`maybelle/ansible/maybelle.yml`, "Restore from backup if database is empty"). Type the number and
+press Enter; 1 is the newest. The prompt's own words may not show until after the answer (the deploy's output
+goes through `tee`), so the line above it says the same. It puts a `.nomedia.dump` back through
+`restore-memory.py`, then counts the messages, and goes on only if there are some.
 
-Both copies bring a dump back in, or from, `backups/daily/`, and the playbook looks only in `backups/`: **copy it up
-one, with its `.media.csv`, and leave the one in `daily/`**. Copied with plain `cp`, not moved and not `cp -p`:
-`backups/` is trimmed of anything dated over 12 hours ago at the next odd hour, and the media mirror of whatever no
-list left there names.
+**An empty memory stops the deploy.** With no messages and no dump in those folders, with any answer that is
+not a number on the list, or with a restore that brings back no messages, chapter 1 ends at that step and says
+why. Further down, the playbook installs the crons that dump the database and send the dumps offsite; on an empty
+memory they would keep, and send, empty ones. (`backup-to-nfs.sh` also refuses to delete at NearlyFreeSpeech when
+what's here looks emptied: "NearlyFreeSpeech afterwards", below.) To start with an empty memory on purpose, run
+`maybelle-chapter-1.sh --start-empty`. The stop covers a machine the playbook has not finished on. It does not
+stop crons that a finished deploy already installed: on a maybelle that has lost only its database, they go on
+dumping and syncing what is there.
 
-```bash
-cd /mnt/persist/magenta/backups && cp "$(ls -t daily/*.dump | head -1)" . && cp "$(ls -t daily/*.media.csv | head -1)" .
-```
+The count is of messages only. If anything posts to memory-lane between its start and this step (a Mood post,
+a task's answer from hunter), the database is no longer empty, the playbook restores nothing and asks nothing,
+and `restore-memory.py` refuses a database that holds messages. Nothing here handles that yet.
 
 By hand, into an empty database (a fresh one, or one memory-lane's migrations have just made, with no messages
 yet), a `.nomedia.dump`, as root on maybelle:
@@ -205,7 +216,6 @@ restic -r sftp:$DK:/mnt/storage-box/offsite/restic --password-file ~/.offsite-pw
   -o sftp.command="ssh -i $HOME/cryptograss-root -o StrictHostKeyChecking=accept-new $DK -s sftp" \
   restore latest --host maybelle --target $V/restore
 mv $V/restore/mnt/persist/* $V/ && rm ~/.offsite-pw ~/cryptograss-root
-# then the dump, up one: "magenta database", above
 ```
 
 Then, from the laptop, `./maybelle/scripts/maybelle-chapter-1.sh --drill $IP --volume $VOL`. It restores githouse's

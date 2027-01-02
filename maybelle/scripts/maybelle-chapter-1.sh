@@ -15,7 +15,7 @@
 #   - ANSIBLE_VAULT_PASSWORD_FILE env var set on your laptop
 #
 # Usage:
-#   ./maybelle/scripts/maybelle-chapter-1.sh [--rebuild] [--ssh]
+#   ./maybelle/scripts/maybelle-chapter-1.sh [--rebuild] [--ssh] [--start-empty] [--drill ADDRESS --volume ID]
 #
 # Options:
 #   --rebuild    Force rebuild of docker images (no cache)
@@ -23,6 +23,9 @@
 #                A drill (RESTORE.md, "Rehearsing it"): a new server at that IP address, with that Hetzner volume,
 #                not the live maybelle and its own. shared/ansible/drill.yml says what a drill leaves out.
 #   --ssh        Attach via TCP ssh instead of mosh (mosh also falls back to ssh automatically if UDP is blocked)
+#   --start-empty  Let maybelle start with an empty memory. Without it, a deploy that finds no messages in
+#                the memory database and restores none from a dump stops there (maybelle.yml, "Restore
+#                from backup if database is empty"; RESTORE.md). Does nothing when the memory has messages.
 
 set -e
 
@@ -31,6 +34,7 @@ REBUILD_IMAGES=""
 USE_SSH=""
 DRILL=""
 DRILL_VOLUME=""
+START_EMPTY=""
 while [[ $# -gt 0 ]]; do
     case $1 in
         --rebuild)
@@ -51,9 +55,13 @@ while [[ $# -gt 0 ]]; do
             [[ "$DRILL_VOLUME" =~ ^[0-9]+$ ]] || { echo "--volume takes the new volume's number, from Hetzner's console"; exit 1; }
             shift 2
             ;;
+        --start-empty)
+            START_EMPTY="true"
+            shift
+            ;;
         *)
             echo "Unknown option: $1"
-            echo "Usage: $0 [--rebuild] [--ssh] [--drill ADDRESS --volume ID]"
+            echo "Usage: $0 [--rebuild] [--ssh] [--start-empty] [--drill ADDRESS --volume ID]"
             exit 1
             ;;
     esac
@@ -190,6 +198,7 @@ REPO_DIR="__REPO_DIR__"
 VAULT_PASSWORD_FILE="__VAULT_PASSWORD_FILE__"
 VOLUME_DEVICE="__VOLUME_DEVICE__"
 REBUILD_IMAGES="__REBUILD_IMAGES__"
+START_EMPTY="__START_EMPTY__"
 
 : > /tmp/chapter-1.running
 
@@ -299,6 +308,11 @@ if [ -n "$DRILL" ]; then
     echo "A DRILL: fenced off from the live servers, and nothing leaves this box"
     EXTRA_VARS="$EXTRA_VARS -e @$REPO_DIR/shared/ansible/drill.yml"
 fi
+# Without this, the playbook stops when the memory database has no messages and none are restored
+if [ -n "$START_EMPTY" ]; then
+    echo "Will let maybelle start with an empty memory if it has none and restores none (--start-empty)"
+    EXTRA_VARS="$EXTRA_VARS -e memory_start_empty=true"
+fi
 
 LOG_FILE="/tmp/ansible-deploy-$(date +%Y%m%d-%H%M%S).log"
 install -m 600 /dev/null "$LOG_FILE"
@@ -347,6 +361,7 @@ REMOTE_SCRIPT="${REMOTE_SCRIPT//__REPO_DIR__/$REPO_DIR}"
 REMOTE_SCRIPT="${REMOTE_SCRIPT//__VAULT_PASSWORD_FILE__/$VAULT_PASSWORD_FILE}"
 REMOTE_SCRIPT="${REMOTE_SCRIPT//__VOLUME_DEVICE__/$VOLUME_DEVICE}"
 REMOTE_SCRIPT="${REMOTE_SCRIPT//__REBUILD_IMAGES__/$REBUILD_IMAGES}"
+REMOTE_SCRIPT="${REMOTE_SCRIPT//__START_EMPTY__/$START_EMPTY}"
 REMOTE_SCRIPT="${REMOTE_SCRIPT//__DEPLOY_BY__/$DEPLOY_BY}"
 REMOTE_SCRIPT="${REMOTE_SCRIPT//__DRILL__/$DRILL}"
 
